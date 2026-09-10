@@ -1,133 +1,139 @@
-export const KB = 1.380649e-23;     
-export const E_CHARGE = 1.602176634e-19;
-export const HBAR = 1.054571817e-34;
-export const ME = 9.1093837015e-31;
+// Geometry, materials and lab-wide constants for the
+// "Thermal Conductivity of Lead in the Superconducting State" lab.
+//
+// This module assumes it lives alongside the existing SdH-effect lab (e.g.
+// src/labs/ThermalConductivityLab/ next to src/labs/SdHLab/) and reuses its
+// shared table/bench geometry and a few material presets so both labs share
+// one visual language. Adjust the import path below if your project layout
+// differs.
+import {
+  TABLE_TOP_Y as SHARED_TABLE_TOP_Y,
+  MAT_FRAME_METAL,
+  MAT_BRASS_FITTING,
+  MAT_FROSTED_STEEL,
+  MAT_TERMINAL,
+  MAT_INSTRUMENT_CASE,
+  MAT_INSTRUMENT_FACE,
+  MAT_GOLD_LEAD,
+  MAT_BASE_WOOD,
+} from "../constants";
 
-export const TABLE_TOP_Y = 0.72;
-export const BENCH_TOP_Y = TABLE_TOP_Y;
-
-export const DEWAR_OUTER_RADIUS = 0.16;
-export const DEWAR_WALL = 0.012;
-export const DEWAR_HEIGHT = 0.42;
-export const DEWAR_BASE_Y = TABLE_TOP_Y;
-export const DEWAR_TOP_Y = DEWAR_BASE_Y + DEWAR_HEIGHT;
-
-export const VACUUM_GAP = 0.018;
-export const HE_CHAMBER_RADIUS = DEWAR_OUTER_RADIUS - DEWAR_WALL - VACUUM_GAP;
-export const HE_FILL_LEVEL = 0.34;
-
-export const NECK_RADIUS = 0.028;
-export const NECK_HEIGHT = 0.2;
-export const NECK_TOP_Y = DEWAR_TOP_Y + NECK_HEIGHT;
-
-export const SOLENOID_RADIUS = HE_CHAMBER_RADIUS * 0.55;
-export const SOLENOID_HEIGHT = 0.16;
-export const SOLENOID_CENTER_Y = DEWAR_BASE_Y + HE_FILL_LEVEL * 0.55;
-export const SOLENOID_TURN_COUNT = 26;
-export const SOLENOID_WIRE_RADIUS = 0.0022;
-
-export const SAMPLE_LENGTH = 0.05;
-export const SAMPLE_D1 = 0.008;
-export const SAMPLE_D2 = 0.008;
-export const SAMPLE_CENTER_Y = SOLENOID_CENTER_Y;
-
-export const INSTR_DEPTH = 0.09;
-
-export const RENDER_ORDER = {
-  LIQUID_HELIUM: 1,
-  VACUUM_GLASS: 2,
+export {
+  MAT_FRAME_METAL,
+  MAT_BRASS_FITTING,
+  MAT_FROSTED_STEEL,
+  MAT_TERMINAL,
+  MAT_INSTRUMENT_CASE,
+  MAT_INSTRUMENT_FACE,
+  MAT_GOLD_LEAD,
+  MAT_BASE_WOOD,
 };
 
-export const SOLENOID_OE_PER_AMP = 1330;  
-export const MAX_FIELD_KOE = 15;
-export const MAX_SOLENOID_CURRENT_A = (MAX_FIELD_KOE * 1000) / SOLENOID_OE_PER_AMP;
-
-export const SAFE_RAMP_RATE_A_PER_S = 0.1; 
-export const DEFAULT_RAMP_RATE_A_PER_S = 0.06;
-export const DEFAULT_FIELD_STEP_KOE = 0.5;   
-export const MIN_FIELD_STEP_KOE = 0.05;
-
-export const SAMPLE_CURRENT_MA = 100;       
-export const QUENCH_LOCKOUT_S = 5 * 60;
-
-export const TEMPERATURES_K = [4.2, 2.1];
-export const DEFAULT_TEMPERATURE_K = 4.2;
-
-export const RHO0_OHM_CM = 1.0e-3;
-export const ALPHA_BG = 3.2e-6;
-
-
-export const FERMI_POCKETS = [
-  { name: "L1", type: "electron", F_kOe: 46, mC_me: 0.021, C: 1.0, phase: 0 },
-  { name: "L2", type: "electron", F_kOe: 39, mC_me: 0.021, C: 1.0, phase: (2 * Math.PI) / 3 },
-  { name: "L3", type: "electron", F_kOe: 33, mC_me: 0.026, C: 1.0, phase: (4 * Math.PI) / 3 },
-  { name: "T", type: "hole", F_kOe: 12, mC_me: 0.21, C: 1.6, phase: Math.PI / 6 },
-];
-
-export const DINGLE_TEMPERATURE_K = 1.2;
-
-export const PHYSICS_DT = 1 / 60;
-export const MAX_SUBSTEPS_PER_FRAME = 8;
+// ── Physical / apparatus constants (mirrored from the Go backend — keep in
+//    sync with backend/physics.go if either side changes) ──────────────────
+export const ROD_DIAMETER_MM = 4.35;
+export const THERMOCOUPLE_GAP_MM = 50;
+export const TC_K = 7.2;
+export const HC0_OE = 306; // as specified for this lab; see backend/physics.go note
+export const SOLENOID_OE_PER_AMP = 650;
+export const THERMOMETER_CURRENT_UA = 10;
+export const T_MIN_K = 2.0;
+export const T_MAX_K = 10.0;
+export const DEFAULT_SWEEP_STEP_K = 0.5;
+export const DEFAULT_SWEEP_DWELL_S = 2.5;
 
 export const PHASE = {
   IDLE: "IDLE",
-  RAMPING: "RAMPING",
-  MEASURING: "MEASURING",
-  QUENCH_WARNING: "QUENCH_WARNING",
+  MANUAL: "MANUAL",
+  SWEEPING: "SWEEPING",
 };
 
-export const SWEEP_MODE = {
-  CONTINUOUS: "continuous",
-  DISCRETE: "discrete",
+export const SAMPLE_STATE = {
+  SUPERCONDUCTING: "SC",
+  NORMAL: "N",
 };
 
 export const CMD = {
-  SET_TEMP: "CMD_SET_TEMP",
-  SET_CURRENT: "CMD_SET_CURRENT",
+  SET_BASE_TEMP: "CMD_SET_BASE_TEMP",
+  SET_GRADIENT_HEATER: "CMD_SET_GRADIENT_HEATER",
+  SET_BREAKAWAY_HEATER: "CMD_SET_BREAKAWAY_HEATER",
+  SET_SOLENOID_CURRENT: "CMD_SET_SOLENOID_CURRENT",
   START_SWEEP: "CMD_START_SWEEP",
   STOP: "CMD_STOP",
   RESET: "CMD_RESET",
 };
 
 export const EVT = {
-  EMIT_DATA: "EMIT_DATA",
-  QUENCH_WARNING: "QUENCH_WARNING",
-  STATE: "STATE",
+  STATE: "EVT_STATE",
+  DATA: "EVT_DATA",
+  POINT_RECORDED: "EVT_POINT_RECORDED",
+  SWEEP_COMPLETE: "EVT_SWEEP_COMPLETE",
+  PHASE_CHANGE: "EVT_PHASE_CHANGE",
 };
 
-export const MAT_FROSTED_STEEL = { color: "#c7ced6", metalness: 0.85, roughness: 0.22 };
-export const MAT_BRASS_FITTING = { color: "#b8944a", metalness: 0.8, roughness: 0.32 };
-export const MAT_VACUUM_GLASS = {
+// ── Scene geometry ───────────────────────────────────────────────────────
+export const TABLE_TOP_Y = SHARED_TABLE_TOP_Y;
+
+export const OUTER_JACKET_RADIUS = 0.15;
+export const OUTER_JACKET_WALL = 0.01;
+export const CRYOSTAT_HEIGHT = 0.46;
+export const CRYOSTAT_BASE_Y = TABLE_TOP_Y;
+export const CRYOSTAT_TOP_Y = CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT;
+
+// 80 K nitrogen radiation screen sits in the vacuum space between the outer
+// jacket and the inner helium chamber.
+export const N2_SCREEN_GAP = 0.014;
+export const N2_SCREEN_RADIUS = OUTER_JACKET_RADIUS - OUTER_JACKET_WALL - N2_SCREEN_GAP;
+export const N2_SCREEN_WALL = 0.006;
+
+export const HE_CHAMBER_GAP = 0.012;
+export const HE_CHAMBER_RADIUS = N2_SCREEN_RADIUS - N2_SCREEN_WALL - HE_CHAMBER_GAP;
+
+export const NECK_RADIUS = 0.026;
+export const NECK_HEIGHT = 0.18;
+export const NECK_TOP_Y = CRYOSTAT_TOP_Y + NECK_HEIGHT;
+
+// Copper block + lead sample rod, centered in the helium chamber.
+export const BLOCK_WIDTH = 0.05;
+export const BLOCK_HEIGHT = 0.09;
+export const BLOCK_DEPTH = 0.05;
+export const BLOCK_CENTER_Y = CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT * 0.42;
+
+export const SAMPLE_RADIUS = (ROD_DIAMETER_MM / 1000) / 2;
+export const SAMPLE_LENGTH = (THERMOCOUPLE_GAP_MM / 1000) * 1.6; // a bit longer than the 50mm tap gap
+export const SAMPLE_CENTER_Y = BLOCK_CENTER_Y;
+export const TAP_GAP_M = THERMOCOUPLE_GAP_MM / 1000;
+
+export const HEATER_RADIUS = SAMPLE_RADIUS * 2.4;
+export const GRADIENT_HEATER_Y = SAMPLE_CENTER_Y + SAMPLE_LENGTH / 2 + 0.006;
+export const BREAKAWAY_HEATER_Y = SAMPLE_CENTER_Y - SAMPLE_LENGTH / 2 - 0.006;
+
+export const INSTR_DEPTH = 0.09;
+
+export const RENDER_ORDER = {
+  N2_SCREEN: 1,
+  VACUUM_JACKET: 2,
+};
+
+// ── Materials specific to this lab ──────────────────────────────────────
+// Polished aluminum radiation shield — analogous finish to MAT_FRAME_METAL,
+// brightened and warmed slightly to read as aluminum rather than dark steel.
+export const MAT_N2_SHIELD = { color: "#d7dee6", metalness: 0.88, roughness: 0.18 };
+
+export const MAT_VACUUM_JACKET = {
   color: "#8fa3ad",
   transparent: true,
-  opacity: 0.1,
+  opacity: 0.08,
   roughness: 0.05,
   metalness: 0,
-  transmission: 0.9,
+  transmission: 0.92,
   ior: 1.05,
   depthWrite: false,
 };
-export const MAT_LIQUID_HELIUM = {
-  color: "#d0f0ff",
-  transparent: true,
-  roughness: 0.05,
-  metalness: 0,
-  ior: 1.02,
-  transmission: 0.9,
-  thickness: HE_CHAMBER_RADIUS * 2,
-  depthWrite: false,
-};
-export const MAT_SOLENOID_WIRE = { color: "#c98a2f", metalness: 0.75, roughness: 0.35 };
-export const MAT_GOLD_LEAD = { color: "#e8c25a", metalness: 0.9, roughness: 0.25 };
-export const MAT_BI_CRYSTAL = {
-  color: "#5b6572",
-  metalness: 0.55,
-  roughness: 0.4,
-  emissive: "#1a1e24",
-  emissiveIntensity: 0.15,
-};
-export const MAT_INSTRUMENT_CASE = { color: "#1c2128", metalness: 0.55, roughness: 0.45 };
-export const MAT_INSTRUMENT_FACE = { color: "#dbe1e8", roughness: 0.35 };
-export const MAT_TERMINAL = { color: "#8a8f99", metalness: 0.85, roughness: 0.3 };
-export const MAT_BASE_WOOD = { color: "#2a1e11", metalness: 0.1, roughness: 0.75 };
-export const MAT_FRAME_METAL = { color: "#3a3f47", metalness: 0.6, roughness: 0.4 };
+
+export const MAT_COPPER_BLOCK = { color: "#b5651d", metalness: 0.85, roughness: 0.3 };
+export const MAT_LEAD_SAMPLE = { color: "#6b7280", metalness: 0.7, roughness: 0.45 };
+export const MAT_HEATER_COIL = { color: "#c98a2f", metalness: 0.7, roughness: 0.4 };
+export const MAT_HEATER_COIL_ACTIVE = { color: "#ff6a3d", emissive: "#ff6a3d", emissiveIntensity: 0.6, metalness: 0.5, roughness: 0.35 };
+export const MAT_THERMOCOUPLE_WIRE = { color: "#e8c25a", metalness: 0.85, roughness: 0.3 };
+export const MAT_THERMOMETER_BODY = { color: "#3a3f47", metalness: 0.6, roughness: 0.35 };

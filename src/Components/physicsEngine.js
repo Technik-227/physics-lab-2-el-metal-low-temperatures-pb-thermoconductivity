@@ -1,140 +1,38 @@
-import {
-  KB,
-  E_CHARGE,
-  HBAR,
-  ME,
-  RHO0_OHM_CM,
-  ALPHA_BG,
-  FERMI_POCKETS,
-  DINGLE_TEMPERATURE_K,
-  SOLENOID_OE_PER_AMP,
-  MAX_FIELD_KOE,
-  SAMPLE_CURRENT_MA,
-  PHASE,
-  SWEEP_MODE,
-} from "./constants";
+// Display-only mirror of backend/physics.go's formulas. The Go backend is
+// the authoritative simulation (streamed over the WebSocket); this module
+// exists purely so the UI can draw the smooth theoretical λ(T) curves for
+// the superconducting and normal states behind the recorded data points.
+// Keep these formulas in sync with the backend if either changes.
+import { TC_K, HC0_OE } from "./constants";
 
-const KOE_TO_OE = 1000;
-
-export function backgroundResistivity(H_kOe, rho0 = RHO0_OHM_CM, alpha = ALPHA_BG) {
-  return rho0 + alpha * H_kOe * H_kOe;
+export function criticalFieldOe(tK) {
+  if (tK >= TC_K) return 0;
+  const ratio = tK / TC_K;
+  return Math.max(0, HC0_OE * (1 - ratio * ratio));
 }
 
-function thermalFactor(H_kOe, T_K, mC_me) {
-  if (H_kOe <= 0 || T_K <= 0) return 0;
-  const H_Oe = H_kOe * KOE_TO_OE;
-  const mC = mC_me * ME;
-  const X = (2 * Math.PI * Math.PI * KB * T_K * mC) / (E_CHARGE * HBAR * H_Oe);
-  if (X > 30) return 0;
-  return X / Math.sinh(X);
+export function isSuperconducting(fieldOe, tK) {
+  return tK < TC_K && fieldOe < criticalFieldOe(tK);
 }
 
-function dingleFactor(H_kOe, mC_me, dingleT_K) {
-  if (H_kOe <= 0) return 0;
-  const H_Oe = H_kOe * KOE_TO_OE;
-  const mC = mC_me * ME;
-  const exponent = (2 * Math.PI * Math.PI * KB * dingleT_K * mC) / (E_CHARGE * HBAR * H_Oe);
-  return Math.exp(-exponent);
+export function normalLambda(tK) {
+  const a = 55.0;
+  const b = 0.011;
+  const c = 6.0;
+  return (a * tK) / (1 + b * tK * tK * tK) + c;
 }
 
-export function oscillatoryFraction(H_kOe, T_K, pockets = FERMI_POCKETS, dingleT_K = DINGLE_TEMPERATURE_K) {
-  if (H_kOe <= 0) return 0;
-  let sum = 0;
-  for (const pocket of pockets) {
-    const R_T = thermalFactor(H_kOe, T_K, pocket.mC_me);
-    const R_D = dingleFactor(H_kOe, pocket.mC_me, dingleT_K);
-    const phaseTerm = Math.cos((2 * Math.PI * pocket.F_kOe) / H_kOe - pocket.phase);
-    sum += pocket.C * R_T * R_D * phaseTerm;
+export function supercondLambda(tK) {
+  if (tK <= 0) return 0;
+  const ratio = Math.min(1, tK / TC_K);
+  return normalLambda(tK) * Math.pow(ratio, 2.5);
+}
+
+export function sampleCurve(fromK, toK, stepK, fieldOe = 0) {
+  const points = [];
+  for (let t = fromK; t <= toK + 1e-9; t += stepK) {
+    const sc = isSuperconducting(fieldOe, t);
+    points.push({ t, lambda: sc ? supercondLambda(t) : normalLambda(t), sc });
   }
-  return sum;
-}
-
-export function totalResistivity(H_kOe, T_K, pockets = FERMI_POCKETS, dingleT_K = DINGLE_TEMPERATURE_K) {
-  const rhoBg = backgroundResistivity(H_kOe);
-  const fraction = oscillatoryFraction(H_kOe, T_K, pockets, dingleT_K);
-  return rhoBg * (1 + fraction);
-}
-
-export function fieldFromCurrent(I_A) {
-  return (I_A * SOLENOID_OE_PER_AMP) / KOE_TO_OE;
-}
-export function currentFromField(H_kOe) {
-  return (H_kOe * KOE_TO_OE) / SOLENOID_OE_PER_AMP;
-}
-
-function noise(scale) {
-  return (Math.random() - 0.5) * 2 * scale;
-}
-
-export function createSweepState({ temperatureK, rampRateAPerS, mode = SWEEP_MODE.CONTINUOUS, fieldStepKOe }) {
-  return {
-    mode,
-    temperatureK,
-    rampRateAPerS,
-    fieldStepKOe,
-    currentA: 0,
-    fieldKOe: 0,
-    t: 0,
-    phase: PHASE.RAMPING,
-    quenched: false,
-  };
-}
-
-export function stepSweep(state, dt) {
-  if (state.phase === PHASE.QUENCH_WARNING) return state;
-
-  state.t += dt;
-
-  if (state.mode === SWEEP_MODE.CONTINUOUS) {
-    state.currentA += state.rampRateAPerS * dt;
-  }
-
-  state.fieldKOe = fieldFromCurrent(state.currentA);
-
-  if (state.fieldKOe >= MAX_FIELD_KOE) {
-    state.fieldKOe = MAX_FIELD_KOE;
-    state.currentA = currentFromField(MAX_FIELD_KOE);
-    state.phase = PHASE.MEASURING;
-  } else if (state.fieldKOe > 0) {
-    state.phase = PHASE.MEASURING;
-  }
-
-  return state;
-}
-
-export function advanceDiscreteStep(state) {
-  if (state.phase === PHASE.QUENCH_WARNING) return state;
-  const nextField = Math.min(state.fieldKOe + state.fieldStepKOe, MAX_FIELD_KOE);
-  state.fieldKOe = nextField;
-  state.currentA = currentFromField(nextField);
-  state.phase = PHASE.MEASURING;
-  return state;
-}
-
-export function triggerQuench(state) {
-  state.phase = PHASE.QUENCH_WARNING;
-  state.quenched = true;
-  return state;
-}
-
-const VOLTAGE_NOISE_MV = 0.004;
-
-export function snapshotFrame(state) {
-  const rho = totalResistivity(state.fieldKOe, state.temperatureK);
-  const rhoBg = backgroundResistivity(state.fieldKOe);
-
-  const uxMV = rho * SAMPLE_CURRENT_MA * 0.1 + noise(VOLTAGE_NOISE_MV);
-  const unMV = rhoBg * SAMPLE_CURRENT_MA * 0.1 * 0.15 + noise(VOLTAGE_NOISE_MV * 0.5);
-
-  return {
-    timestamp: state.t,
-    phase: state.phase,
-    fieldKOe: state.fieldKOe,
-    currentA: state.currentA,
-    temperatureK: state.temperatureK,
-    voltageUxMV: uxMV,
-    voltageUnMV: unMV,
-    resistivityRho: rho,
-    resistivityBg: rhoBg,
-  };
+  return points;
 }

@@ -1,95 +1,140 @@
 import { useRef, useCallback, useEffect } from "react";
-import { useSimStore } from "../store";
-import {
-  createSweepState,
-  stepSweep,
-  advanceDiscreteStep,
-  triggerQuench as triggerQuenchState,
-  snapshotFrame,
-} from "../physicsEngine";
-import { PHYSICS_DT, MAX_SUBSTEPS_PER_FRAME, PHASE, SWEEP_MODE } from "../constants";
+import { useThermalStore } from "./store";
+import { CMD, EVT } from "./constants";
 
-export function usePhysicsEngine() {
-  const sweepRef = useRef(null);
-  const accumulatorRef = useRef(0);
-  const rafRef = useRef(null);
-  const lastTsRef = useRef(null);
+// Default backend WS endpoint. Override with VITE_THERMAL_WS_URL (Vite) or
+// REACT_APP_THERMAL_WS_URL (CRA) in your environment for other deployments.
+const DEFAULT_WS_URL = "ws://localhost:8080/ws";
 
-  const loop = useCallback((ts) => {
-    const sweep = sweepRef.current;
-    if (!sweep) {
-      rafRef.current = null;
-      return;
-    }
+function resolveWsUrl() {
+  if (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_THERMAL_WS_URL) {
+    return import.meta.env.VITE_THERMAL_WS_URL;
+  }
+  if (typeof process !== "undefined" && process.env && process.env.REACT_APP_THERMAL_WS_URL) {
+    return process.env.REACT_APP_THERMAL_WS_URL;
+  }
+  return DEFAULT_WS_URL;
+}
 
-    if (lastTsRef.current == null) lastTsRef.current = ts;
-    const delta = Math.min((ts - lastTsRef.current) / 1000, 0.25);
-    lastTsRef.current = ts;
+const MAX_RECONNECT_ATTEMPTS = 8;
+const BASE_BACKOFF_MS = 500;
 
-    if (sweep.phase !== PHASE.QUENCH_WARNING && sweep.mode === SWEEP_MODE.CONTINUOUS) {
-      accumulatorRef.current += delta;
+export function useThermalSocket() {
+  const wsRef = useRef(null);
+  const reconnectTimerRef = useRef(null);
+  const attemptRef = useRef(0);
+  const manuallyClosedRef = useRef(false);
 
-      let substeps = 0;
-      while (accumulatorRef.current >= PHYSICS_DT && substeps < MAX_SUBSTEPS_PER_FRAME) {
-        stepSweep(sweep, PHYSICS_DT);
-        accumulatorRef.current -= PHYSICS_DT;
-        substeps++;
+  const connect = useCallback(() => {
+    manuallyClosedRef.current = false;
+    const url = resolveWsUrl();
+    useThermalStore.getState().setConnectionStatus("connecting");
+
+    const ws = new WebSocket(url);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      attemptRef.current = 0;
+      useThermalStore.getState().setConnectionStatus("open");
+      useThermalStore.getState().setReconnectInfo({ attempt: 0, max: MAX_RECONNECT_ATTEMPTS });
+    };
+
+    ws.onmessage = (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
       }
-    }
-
-    useSimStore.getState().tick(snapshotFrame(sweep));
-
-    if (sweep.phase === PHASE.QUENCH_WARNING) {
-      sweepRef.current = null;
-      rafRef.current = null;
-      return;
-    }
-
-    rafRef.current = requestAnimationFrame(loop);
-  }, []);
-
-  const startSweep = useCallback(
-    (params) => {
-      sweepRef.current = createSweepState(params);
-      accumulatorRef.current = 0;
-      lastTsRef.current = null;
-      if (rafRef.current == null) {
-        rafRef.current = requestAnimationFrame(loop);
+      const store = useThermalStore.getState();
+      switch (msg.type) {
+        case EVT.STATE:
+        case EVT.DATA:
+          store.applyServerFrame(msg.data);
+          break;
+        case EVT.POINT_RECORDED:
+          store.addRecordedPoint(msg.data);
+          break;
+        case EVT.SWEEP_COMPLETE:
+          // sweepActive will already have flipped false via the next EVT_DATA frame
+          break;
+        case EVT.PHASE_CHANGE:
+          // telemetry (isSuperconducting) already arrives via EVT_DATA; this
+          // event is available if you want to trigger a toast/highlight.
+          break;
+        default:
+          break;
       }
-    },
-    [loop],
-  );
+    };
 
-  const runDiscreteStep = useCallback(() => {
-    const sweep = sweepRef.current;
-    if (!sweep || sweep.mode !== SWEEP_MODE.DISCRETE) return;
-    advanceDiscreteStep(sweep);
-    useSimStore.getState().tick(snapshotFrame(sweep));
+    ws.onclose = () => {
+      useThermalStore.getState().setConnectionStatus("closed");
+      wsRef.current = null;
+      if (manuallyClosedRef.current) return;
+      if (attemptRef.current >= MAX_RECONNECT_ATTEMPTS) return;
+
+      const attempt = attemptRef.current + 1;
+      attemptRef.current = attempt;
+      useThermalStore.getState().setReconnectInfo({ attempt, max: MAX_RECONNECT_ATTEMPTS });
+
+      const delay = BASE_BACKOFF_MS * Math.pow(2, attempt - 1);
+      reconnectTimerRef.current = setTimeout(connect, delay);
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
   }, []);
 
-  const forceQuench = useCallback(() => {
-    const sweep = sweepRef.current;
-    if (!sweep) return;
-    triggerQuenchState(sweep);
-    useSimStore.getState().tick(snapshotFrame(sweep));
-    useSimStore.getState().triggerQuenchWarning();
-    sweepRef.current = null;
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
+  const send = useCallback((type, data) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({ type, data }));
+    return true;
+  }, []);
+
+  const setBaseTemp = useCallback((temperatureK) => send(CMD.SET_BASE_TEMP, { temperatureK }), [send]);
+
+  const setGradientHeater = useCallback((on, powerMW) => send(CMD.SET_GRADIENT_HEATER, { on, powerMW }), [send]);
+
+  const setBreakawayHeater = useCallback((on, powerMW) => send(CMD.SET_BREAKAWAY_HEATER, { on, powerMW }), [send]);
+
+  const setSolenoidCurrent = useCallback((currentA) => send(CMD.SET_SOLENOID_CURRENT, { currentA }), [send]);
+
+  const startSweep = useCallback((payload) => send(CMD.START_SWEEP, payload), [send]);
+
+  const stop = useCallback(() => send(CMD.STOP, {}), [send]);
+
+  const resetBackend = useCallback(() => send(CMD.RESET, {}), [send]);
+
+  const disconnect = useCallback(() => {
+    manuallyClosedRef.current = true;
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
     }
+    wsRef.current?.close();
   }, []);
 
-  const stopSim = useCallback(() => {
-    sweepRef.current = null;
-    accumulatorRef.current = 0;
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
+  useEffect(() => {
+    connect();
+    return () => {
+      manuallyClosedRef.current = true;
+      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+      wsRef.current?.close();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => stopSim, [stopSim]);
-
-  return { startSweep, runDiscreteStep, forceQuench, stopSim };
+  return {
+    setBaseTemp,
+    setGradientHeater,
+    setBreakawayHeater,
+    setSolenoidCurrent,
+    startSweep,
+    stop,
+    resetBackend,
+    disconnect,
+    reconnect: connect,
+  };
 }

@@ -1,9 +1,9 @@
 import React from "react";
 import { Environment, ContactShadows } from "@react-three/drei";
-import { CryostatApparatus } from "./components3D";
-import { TABLE_TOP_Y, HE_FILL_LEVEL } from "./constants";
+import { ThermalConductivityApparatus } from "./components3D";
+import { TABLE_TOP_Y, PHASE } from "./constants";
 
-export function Scene3D({ phase, heliumLevel = HE_FILL_LEVEL, highlightedPart = null }) {
+export function Scene3D({ phase = PHASE.IDLE, gradientHeaterOn = false, breakawayHeaterOn = false, highlightedPart = null }) {
   return (
     <>
       {/* ── Lighting ── */}
@@ -26,8 +26,13 @@ export function Scene3D({ phase, heliumLevel = HE_FILL_LEVEL, highlightedPart = 
       <ContactShadows position={[0, TABLE_TOP_Y - 0.6, 0]} opacity={0.4} scale={4} blur={2} far={2} />
       <Environment preset="warehouse" />
 
-      {/* ── Cryostat + solenoid + sample + bench instruments + wiring ── */}
-      <CryostatApparatus phase={phase} heliumLevel={heliumLevel} highlightedPart={highlightedPart} />
+      {/* ── Cryostat + N2 screen + sample block + heaters + instrumentation ── */}
+      <ThermalConductivityApparatus
+        phase={phase}
+        gradientHeaterOn={gradientHeaterOn}
+        breakawayHeaterOn={breakawayHeaterOn}
+        highlightedPart={highlightedPart}
+      />
     </>
   );
 }

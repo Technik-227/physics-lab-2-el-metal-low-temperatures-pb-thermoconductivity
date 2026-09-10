@@ -1,83 +1,69 @@
-import React, { useState } from "react";
+import React from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { Analytics } from "@vercel/analytics/react";
-import { SpeedInsights } from "@vercel/speed-insights/react";
 
-import { useDomainLock } from "./Hooks/useDomainLock";
-import { useSimStore } from "./store";
-import { usePhysicsEngine } from "./Hooks/usePhysicsEngine";
+import { useThermalStore } from "./store";
+import { useThermalSocket } from "./useThermalSocket";
 import { Scene3D } from "./Scene3D";
-import { Sidebar } from "./Components/Sidebar";
-import { TermsModal } from "./Tabs/TermsModal";
-import { SettingsModal } from "./Tabs/SettingsModal";
-import { AboutModal } from "./Tabs/AboutModal";
+import { ControlPanel } from "./ControlPanel";
+import { HardwareReadouts } from "./HardwareReadouts";
+import { LambdaChart } from "./LambdaChart";
+import { ResultsPanel } from "./ResultsPanel";
 
-import { T, S } from "./styles";
-import { PHASE, HE_FILL_LEVEL } from "./constants";
+import { T, S } from "../styles";
+import { PHASE } from "./constants";
 import { TRANSLATIONS } from "./translations";
 
-export default function Main() {
-  useDomainLock();
+export default function ThermalConductivityLabMain() {
+  const socket = useThermalSocket();
 
-  const { startSweep: engineStartSweep, runDiscreteStep, stopSim } = usePhysicsEngine();
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
-  const [termsOpen, setTermsOpen] = useState(false);
+  const language = useThermalStore((s) => s.language);
+  const L = TRANSLATIONS[language] || TRANSLATIONS.en;
 
-  const language = useSimStore((s) => s.language);
-  const L = TRANSLATIONS[language] || TRANSLATIONS.en || {};
+  // Telemetry
+  const phase = useThermalStore((s) => s.phase);
+  const connectionStatus = useThermalStore((s) => s.connectionStatus);
+  const temperatureK = useThermalStore((s) => s.temperatureK);
+  const targetTemperatureK = useThermalStore((s) => s.targetTemperatureK);
+  const fieldOe = useThermalStore((s) => s.fieldOe);
+  const criticalFieldOe = useThermalStore((s) => s.criticalFieldOe);
+  const isSuperconducting = useThermalStore((s) => s.isSuperconducting);
+  const gradientHeaterOn = useThermalStore((s) => s.gradientHeaterOn);
+  const gradientPowerMW = useThermalStore((s) => s.gradientPowerMW);
+  const breakawayHeaterOn = useThermalStore((s) => s.breakawayHeaterOn);
+  const breakawayPowerMW = useThermalStore((s) => s.breakawayPowerMW);
+  const solenoidCurrentA = useThermalStore((s) => s.solenoidCurrentA);
+  const deltaTK = useThermalStore((s) => s.deltaTK);
+  const lambdaWmK = useThermalStore((s) => s.lambdaWmK);
+  const thermocoupleUV = useThermalStore((s) => s.thermocoupleUV);
+  const thermometerOhm = useThermalStore((s) => s.thermometerOhm);
+  const thermometerCurrentUA = useThermalStore((s) => s.thermometerCurrentUA);
+  const voltmeterV727mV = useThermalStore((s) => s.voltmeterV727mV);
+  const voltmeterV734mV = useThermalStore((s) => s.voltmeterV734mV);
+  const voltmeterV238uV = useThermalStore((s) => s.voltmeterV238uV);
+  const elapsedTime = useThermalStore((s) => s.elapsedTime);
+  const dataset = useThermalStore((s) => s.dataset);
 
-  // Store Selectors
-  const phase = useSimStore((s) => s.phase);
-  const temperatureK = useSimStore((s) => s.temperatureK);
-  const rampRateAPerS = useSimStore((s) => s.rampRateAPerS);
-  const fieldStepKOe = useSimStore((s) => s.fieldStepKOe);
-  const sweepMode = useSimStore((s) => s.sweepMode);
-  const fieldKOe = useSimStore((s) => s.fieldKOe);
-  const currentA = useSimStore((s) => s.currentA);
-  const voltageUxMV = useSimStore((s) => s.voltageUxMV);
-  const resistivityRho = useSimStore((s) => s.resistivityRho);
-  const resistivityBg = useSimStore((s) => s.resistivityBg);
-  const elapsedTime = useSimStore((s) => s.elapsedTime);
-  const dataset = useSimStore((s) => s.dataset);
+  // Client-side actions
+  const recordPoint = useThermalStore((s) => s.recordPoint);
+  const clearDataset = useThermalStore((s) => s.clearDataset);
+  const buildSetBaseTempPayload = useThermalStore((s) => s.buildSetBaseTempPayload);
+  const buildStartSweepPayload = useThermalStore((s) => s.buildStartSweepPayload);
 
-  // Store Actions
-  const setTemperature = useSimStore((s) => s.setTemperature);
-  const setRampRate = useSimStore((s) => s.setRampRate);
-  const setFieldStep = useSimStore((s) => s.setFieldStep);
-  const setSweepMode = useSimStore((s) => s.setSweepMode);
-  const startSweepStore = useSimStore((s) => s.startSweep);
-  const recordPoint = useSimStore((s) => s.recordPoint);
-  const clearDataset = useSimStore((s) => s.clearDataset);
-  const clearQuench = useSimStore((s) => s.clearQuench);
-  const resetStore = useSimStore((s) => s.reset);
-  const buildStartSweepPayload = useSimStore((s) => s.buildStartSweepPayload);
-
-  // Event Handlers
-  const handleStartSweep = () => {
-    const started = startSweepStore();
-    if (started) {
-      engineStartSweep(buildStartSweepPayload());
-    }
-  };
-
-  const handleReset = () => {
-    stopSim();
-    resetStore();
-  };
+  // ── Handlers: mutate local optimistic state is unnecessary here — the
+  // Go backend is authoritative, so these just forward commands over the
+  // socket and let the next EVT_DATA frame update the store. ─────────────
+  const handleSetBaseTemp = (t) => socket.setBaseTemp(buildSetBaseTempPayload(t).temperatureK);
+  const handleSetGradientHeater = (on, powerMW) => socket.setGradientHeater(on, powerMW);
+  const handleSetBreakawayHeater = (on, powerMW) => socket.setBreakawayHeater(on, powerMW);
+  const handleSetSolenoidCurrent = (a) => socket.setSolenoidCurrent(a);
+  const handleStartSweep = () => socket.startSweep(buildStartSweepPayload());
+  const handleStop = () => socket.stop();
+  const handleReset = () => socket.resetBackend();
 
   const statusLabel =
-    phase === PHASE.RAMPING
-      ? L.statusRamping || "RAMPING"
-      : phase === PHASE.MEASURING
-      ? L.statusMeasuring || "MEASURING"
-      : phase === PHASE.QUENCH_WARNING
-      ? L.statusQuench || "QUENCH WARNING"
-      : L.statusReady || "READY";
-
-  const isActive = phase === PHASE.RAMPING || phase === PHASE.MEASURING;
-  const isQuenched = phase === PHASE.QUENCH_WARNING;
+    phase === PHASE.SWEEPING ? L.statusSweeping : phase === PHASE.MANUAL ? L.statusManual : L.statusIdle;
+  const isActive = phase !== PHASE.IDLE;
 
   return (
     <div style={S.app}>
@@ -86,67 +72,17 @@ export default function Main() {
         <div style={S.accentBar} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 10, letterSpacing: "0.15em", textTransform: "uppercase", color: T.accent, marginBottom: 4 }}>
-            {L.labNumber || "LAB 04"}
+            {L.labNumber}
           </div>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600, letterSpacing: "0.03em" }}>
-            {L.appTitle || "Shubnikov–de Haas Effect"}
-          </h1>
-        </div>
-
-        {/* Action Buttons */}
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            onClick={() => setTermsOpen(true)}
-            style={{
-              background: termsOpen ? T.input : "transparent",
-              border: `1px solid ${T.borderMid}`,
-              borderRadius: 6,
-              color: T.textMut,
-              fontSize: 12,
-              padding: "6px 10px",
-              cursor: "pointer",
-            }}
-          >
-            {L.btnTerms || "📋 Terms"}
-          </button>
-
-          <button
-            onClick={() => setAboutOpen(true)}
-            style={{
-              background: aboutOpen ? T.input : "transparent",
-              border: `1px solid ${T.borderMid}`,
-              borderRadius: 6,
-              color: T.textMut,
-              fontSize: 12,
-              padding: "6px 10px",
-              cursor: "pointer",
-            }}
-          >
-            {L.btnAbout || "About"}
-          </button>
-
-          <button
-            onClick={() => setSettingsOpen(true)}
-            style={{
-              background: settingsOpen ? T.input : "transparent",
-              border: `1px solid ${T.borderMid}`,
-              borderRadius: 6,
-              color: T.textMut,
-              fontSize: 12,
-              padding: "6px 10px",
-              cursor: "pointer",
-            }}
-          >
-            {L.btnSettings || "Settings"}
-          </button>
+          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600, letterSpacing: "0.03em" }}>{L.appTitle}</h1>
         </div>
 
         <div
           style={{
             padding: "4px 10px",
             borderRadius: 4,
-            background: isQuenched ? "rgba(239,68,68,0.2)" : isActive ? "rgba(72,214,138,0.15)" : T.input,
-            color: isQuenched ? T.red : isActive ? T.green : T.textDim,
+            background: isActive ? "rgba(72,214,138,0.15)" : T.input,
+            color: isActive ? T.green : T.textDim,
             fontSize: 11,
             fontWeight: 700,
             textTransform: "uppercase",
@@ -158,35 +94,38 @@ export default function Main() {
       </header>
 
       <div style={S.main} className="lab-main">
-        <Sidebar
+        <ControlPanel
           L={L}
           phase={phase}
+          connectionStatus={connectionStatus}
           temperatureK={temperatureK}
-          setTemperature={setTemperature}
-          sweepMode={sweepMode}
-          setSweepMode={setSweepMode}
-          rampRateAPerS={rampRateAPerS}
-          setRampRate={setRampRate}
-          fieldStepKOe={fieldStepKOe}
-          setFieldStep={setFieldStep}
-          fieldKOe={fieldKOe}
-          currentA={currentA}
-          voltageUxMV={voltageUxMV}
-          resistivityRho={resistivityRho}
-          resistivityBg={resistivityBg}
+          targetTemperatureK={targetTemperatureK}
+          onSetBaseTemp={handleSetBaseTemp}
+          gradientHeaterOn={gradientHeaterOn}
+          gradientPowerMW={gradientPowerMW}
+          onSetGradientHeater={handleSetGradientHeater}
+          breakawayHeaterOn={breakawayHeaterOn}
+          breakawayPowerMW={breakawayPowerMW}
+          onSetBreakawayHeater={handleSetBreakawayHeater}
+          solenoidCurrentA={solenoidCurrentA}
+          onSetSolenoidCurrent={handleSetSolenoidCurrent}
+          fieldOe={fieldOe}
+          criticalFieldOe={criticalFieldOe}
+          isSuperconducting={isSuperconducting}
+          deltaTK={deltaTK}
+          lambdaWmK={lambdaWmK}
           elapsedTime={elapsedTime}
           dataset={dataset}
           onStartSweep={handleStartSweep}
-          onRunStep={runDiscreteStep}
+          onStop={handleStop}
           onReset={handleReset}
-          onClearQuench={clearQuench}
           onRecordPoint={recordPoint}
           onClearDataset={clearDataset}
         />
 
         <div style={S.canvas} className="lab-canvas">
           <Canvas shadows camera={{ position: [0.8, 1.1, 0.8], fov: 40 }} style={{ background: "#141820" }}>
-            <Scene3D phase={phase} heliumLevel={HE_FILL_LEVEL} highlightedPart={null} />
+            <Scene3D phase={phase} gradientHeaterOn={gradientHeaterOn} breakawayHeaterOn={breakawayHeaterOn} highlightedPart={null} />
             <OrbitControls
               target={[0, 0.9, 0]}
               makeDefault
@@ -197,14 +136,32 @@ export default function Main() {
             />
           </Canvas>
         </div>
+
+        <div
+          style={{
+            width: 380,
+            maxWidth: 380,
+            padding: "16px 14px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            borderLeft: `1px solid ${T.border}`,
+            background: T.panel,
+            overflowY: "auto",
+          }}
+        >
+          <HardwareReadouts
+            L={L}
+            voltmeterV727mV={voltmeterV727mV}
+            voltmeterV734mV={voltmeterV734mV}
+            voltmeterV238uV={voltmeterV238uV}
+            thermometerCurrentUA={thermometerCurrentUA}
+            thermometerOhm={thermometerOhm}
+          />
+          <LambdaChart L={L} dataset={dataset} />
+          <ResultsPanel L={L} dataset={dataset} />
+        </div>
       </div>
-
-      <TermsModal isOpen={termsOpen} onClose={() => setTermsOpen(false)} />
-      <AboutModal isOpen={aboutOpen} onClose={() => setAboutOpen(false)} />
-      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
-
-      <Analytics />
-      <SpeedInsights />
     </div>
   );
 }

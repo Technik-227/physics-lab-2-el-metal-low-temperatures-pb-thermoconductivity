@@ -1,133 +1,109 @@
 import { create } from "zustand";
-import {
-  PHASE,
-  SWEEP_MODE,
-  DEFAULT_TEMPERATURE_K,
-  TEMPERATURES_K,
-  SAFE_RAMP_RATE_A_PER_S,
-  DEFAULT_RAMP_RATE_A_PER_S,
-  DEFAULT_FIELD_STEP_KOE,
-  MIN_FIELD_STEP_KOE,
-  QUENCH_LOCKOUT_S,
-} from "./constants";
+import { PHASE, T_MIN_K, T_MAX_K, DEFAULT_SWEEP_STEP_K, DEFAULT_SWEEP_DWELL_S } from "./constants";
 
-let nextPointId = 1;
+let nextManualPointId = -1; // negative ids so manual points never collide with backend-assigned ids
 
-const RESET_KINEMATICS = {
-  fieldKOe: 0,
-  currentA: 0,
+const RESET_TELEMETRY = {
+  temperatureK: T_MIN_K,
+  targetTemperatureK: T_MIN_K,
+  fieldOe: 0,
+  criticalFieldOe: 0,
+  isSuperconducting: true,
+  gradientHeaterOn: false,
+  gradientPowerMW: 4,
+  breakawayHeaterOn: false,
+  breakawayPowerMW: 0,
+  solenoidCurrentA: 0,
+  deltaTK: 0,
+  lambdaWmK: 0,
+  thermocoupleUV: 0,
+  thermometerOhm: 0,
+  thermometerCurrentUA: 10,
+  voltmeterV727mV: 0,
+  voltmeterV734mV: 0,
+  voltmeterV238uV: 0,
+  sweepActive: false,
   elapsedTime: 0,
-  voltageUxMV: 0,
-  voltageUnMV: 0,
-  resistivityRho: 0,
-  resistivityBg: 0,
+  phase: PHASE.IDLE,
 };
 
-export const useSimStore = create((set, get) => ({
+export const useThermalStore = create((set, get) => ({
   language: "en",
   setLanguage: (language) => set({ language }),
 
-  phase: PHASE.IDLE,
-  temperatureK: DEFAULT_TEMPERATURE_K,
-  rampRateAPerS: DEFAULT_RAMP_RATE_A_PER_S,
-  fieldStepKOe: DEFAULT_FIELD_STEP_KOE,
-  sweepMode: SWEEP_MODE.CONTINUOUS,
+  ...RESET_TELEMETRY,
 
-  ...RESET_KINEMATICS,
-
-  quenchLockoutUntil: null,
-
-  dataset: [],
+  dataset: [], // recorded {id, temperatureK, powerMW, deltaTK, lambdaWmK, state}
   liveHistory: [],
 
   connectionStatus: "closed",
   reconnectInfo: { attempt: 0, max: 0 },
 
-  setParam: (key, value) => set({ [key]: value }),
-
-  isQuenchLocked: () => {
-    const until = get().quenchLockoutUntil;
-    return until != null && Date.now() < until;
-  },
-
-  setTemperature: (t) => {
-    const s = get();
-    if (s.phase !== PHASE.IDLE || !TEMPERATURES_K.includes(t)) return;
-    set({ temperatureK: t });
-  },
-
-  setRampRate: (rate) => set({ rampRateAPerS: Math.max(0.01, Math.min(rate, SAFE_RAMP_RATE_A_PER_S)) }),
-
-  setFieldStep: (step) => set({ fieldStepKOe: Math.max(MIN_FIELD_STEP_KOE, Math.min(step, 0.5)) }),
-
-  setSweepMode: (mode) => {
-    const s = get();
-    if (s.phase !== PHASE.IDLE) return;
-    set({ sweepMode: mode });
-  },
-
-  startSweep: () => {
-    const s = get();
-    if (s.phase !== PHASE.IDLE || s.isQuenchLocked()) return false;
-    set({ phase: PHASE.RAMPING, ...RESET_KINEMATICS, dataset: [], liveHistory: [] });
-    return true;
-  },
-
-  tick: (frame) =>
+  // ── Telemetry ingestion (called by useThermalSocket on EVT_DATA) ──────
+  applyServerFrame: (frame) =>
     set((s) => ({
+      temperatureK: frame.temperatureK,
+      targetTemperatureK: frame.targetTemperatureK,
+      fieldOe: frame.fieldOe,
+      criticalFieldOe: frame.criticalFieldOe,
+      isSuperconducting: frame.isSuperconducting,
+      gradientHeaterOn: frame.gradientHeaterOn,
+      gradientPowerMW: frame.gradientPowerMW,
+      breakawayHeaterOn: frame.breakawayHeaterOn,
+      breakawayPowerMW: frame.breakawayPowerMW,
+      solenoidCurrentA: frame.solenoidCurrentA,
+      deltaTK: frame.deltaTK,
+      lambdaWmK: frame.lambdaWmK,
+      thermocoupleUV: frame.thermocoupleUV,
+      thermometerOhm: frame.thermometerOhm,
+      thermometerCurrentUA: frame.thermometerCurrentUA,
+      voltmeterV727mV: frame.voltmeterV727mV,
+      voltmeterV734mV: frame.voltmeterV734mV,
+      voltmeterV238uV: frame.voltmeterV238uV,
+      sweepActive: frame.sweepActive,
+      elapsedTime: frame.timeS,
       phase: frame.phase,
-      fieldKOe: frame.fieldKOe,
-      currentA: frame.currentA,
-      elapsedTime: frame.timestamp,
-      voltageUxMV: frame.voltageUxMV,
-      voltageUnMV: frame.voltageUnMV,
-      resistivityRho: frame.resistivityRho,
-      resistivityBg: frame.resistivityBg,
       liveHistory: [...s.liveHistory.slice(-1199), frame],
     })),
 
+  addRecordedPoint: (point) =>
+    set((s) => ({ dataset: [...s.dataset, { ...point, source: "sweep" }] })),
+
+  // Manual point capture, reading whatever is currently in the live
+  // telemetry fields — mirrors the SdH lab's recordPoint() pattern so a
+  // student can log a reading at any moment, not just during an auto-sweep.
   recordPoint: () => {
     const s = get();
-    if (s.fieldKOe <= 0) return;
+    if (s.lambdaWmK <= 0) return;
     const point = {
-      id: nextPointId++,
-      fieldKOe: s.fieldKOe,
-      invFieldKOe: 1 / s.fieldKOe,
-      voltageUxMV: s.voltageUxMV,
-      resistivityRho: s.resistivityRho,
-      resistivityBg: s.resistivityBg,
+      id: nextManualPointId--,
       temperatureK: s.temperatureK,
+      powerMW: s.gradientHeaterOn ? s.gradientPowerMW : 0,
+      deltaTK: s.deltaTK,
+      lambdaWmK: s.lambdaWmK,
+      state: s.isSuperconducting ? "SC" : "N",
+      source: "manual",
     };
     set({ dataset: [...s.dataset, point] });
   },
 
-  triggerQuenchWarning: () =>
-    set({
-      phase: PHASE.QUENCH_WARNING,
-      quenchLockoutUntil: Date.now() + QUENCH_LOCKOUT_S * 1000,
-    }),
-
-  clearQuench: () => {
-    const s = get();
-    if (s.isQuenchLocked()) return false;
-    set({ phase: PHASE.IDLE, ...RESET_KINEMATICS, quenchLockoutUntil: null });
-    return true;
-  },
-
-  reset: () => set({ phase: PHASE.IDLE, ...RESET_KINEMATICS, dataset: [], liveHistory: [] }),
   clearDataset: () => set({ dataset: [] }),
   removePoint: (id) => set((s) => ({ dataset: s.dataset.filter((p) => p.id !== id) })),
 
   setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
   setReconnectInfo: (reconnectInfo) => set({ reconnectInfo }),
-  applyServerFrame: (frame) => get().tick(frame),
 
-  buildSetTempPayload: () => ({ temperatureK: get().temperatureK }),
-  buildSetCurrentPayload: (currentA) => ({ currentA }),
+  reset: () => set({ ...RESET_TELEMETRY, dataset: [], liveHistory: [] }),
+
+  // ── Command payload builders (consumed by useThermalSocket) ───────────
+  buildSetBaseTempPayload: (temperatureK) => ({ temperatureK }),
+  buildSetGradientHeaterPayload: (on, powerMW) => ({ on, powerMW: powerMW ?? get().gradientPowerMW }),
+  buildSetBreakawayHeaterPayload: (on, powerMW) => ({ on, powerMW: powerMW ?? get().breakawayPowerMW }),
+  buildSetSolenoidCurrentPayload: (currentA) => ({ currentA }),
   buildStartSweepPayload: () => ({
-    temperatureK: get().temperatureK,
-    rampRateAPerS: get().rampRateAPerS,
-    mode: get().sweepMode,
-    fieldStepKOe: get().fieldStepKOe,
+    fromK: T_MIN_K,
+    toK: T_MAX_K,
+    stepK: DEFAULT_SWEEP_STEP_K,
+    dwellS: DEFAULT_SWEEP_DWELL_S,
   }),
 }));

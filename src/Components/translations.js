@@ -1,141 +1,127 @@
 export const TRANSLATIONS = {
   en: {
-    labNumber: "SdH LAB", // TODO: set the actual lab number once assigned
-    appTitle: "Shubnikov–de Haas Effect in Bismuth",
-    appSubtitle: "3D Cryostat & Solenoid · Drag to orbit · Scroll to zoom",
+    labNumber: "LAB 05",
+    appTitle: "Thermal Conductivity of Lead in the Superconducting State",
+    appSubtitle: "3D Cryostat · Drag to orbit · Scroll to zoom",
 
-    statusIdle: "IDLE",
-    statusRamping: "RAMPING",
-    statusMeasuring: "MEASURING",
-    statusQuench: "QUENCH",
+    statusIdle: "READY",
+    statusManual: "MANUAL",
+    statusSweeping: "SWEEPING",
 
-    btnSettings: "⚙ Settings",
-    labelLanguage: "Language",
+    connOpen: "LIVE",
+    connConnecting: "CONNECTING…",
+    connClosed: "DISCONNECTED",
 
     secCryostat: "Cryostat",
-    labelTemperature: "Temperature",
-    temp42: "4.2 K (liquid He)",
-    temp21: "2.1 K (pumped He)",
-
-    secSweep: "Field Sweep",
-    labelSweepMode: "Mode",
-    modeContinuous: "Auto sweep",
-    modeDiscrete: "Discrete step",
-    labelRampRate: "Ramp rate",
-    labelFieldStep: "Field step ΔH",
-
-    btnStartSweep: "Start sweep",
-    btnRunStep: "Run discrete step",
-    btnReset: "Reset",
-    btnClearQuench: "Acknowledge & reset",
-
+    secHeaters: "Heaters",
+    secField: "Applied Field",
     secLive: "Live Readout",
-    liveField: "H (kOe)",
-    liveCurrent: "I_sol (A)",
-    liveUx: "Ux (mV)",
-    liveRho: "ρ/ρ0",
-    liveTime: "t (s)",
-
-    btnRecordPoint: "Record point",
-
+    secReadouts: "Instrument Readouts",
     secMeasurements: "Measurements",
-    noResultsSidebar: "Sweep the field and tap Record point to log ρ(H) values for the FFT analysis.",
-    colId: "#",
-    colField: "H (kOe)",
-    colInvField: "1/H (kOe⁻¹)",
-    colRho: "ρ/ρ0",
+    secChart: "λ(T): Superconducting vs. Normal State",
+
+    labelBaseTemp: "Target temperature",
+    labelGradientHeater: "Gradient heater",
+    labelBreakawayHeater: "Breakaway heater",
+    labelSolenoidCurrent: "Solenoid current (field)",
+
+    btnStartSweep: "Start 2→10 K sweep",
+    btnStop: "Stop",
+    btnReset: "Reset",
+    btnRecordPoint: "Record point",
     btnClear: "Clear",
 
-    quenchWarningTitle: "Quench warning",
-    quenchWarningBody:
-      "Solenoid current changed too fast or the circuit was broken. The shunt has discharged the field. Re-energizing is locked out for a few minutes.",
+    liveTemp: "T (K)",
+    liveTarget: "T target (K)",
+    liveField: "H (Oe)",
+    liveCriticalField: "Hc(T) (Oe)",
+    liveState: "State",
+    liveDeltaT: "ΔT (K)",
+    liveLambda: "λ(T) (W/m·K)",
+    liveTime: "t (s)",
 
-    noResults: "No results yet.",
-    btnAbout: "ℹ About Us",
-    aboutTitle: "About the Project",
-    aboutDeveloperRole: "Developer & Lead Author",
-    aboutDeveloperDesc:
-      "Andrii Korniienko — Bachelor's Student, Department of Physics, V. N. Karazin Kharkiv National University.",
-    aboutSupervisorRole: "Scientific Supervisor & Co-Developer",
-    aboutSupervisorDesc:
-      "Valeria Greis - Candidate of Technical Sciences (Ph.D.). Responsible for physics consultations, core logic verification, code review, and author of original laboratory manuals.",
-    aboutYear: "Year of Development",
-    aboutContact: "Contact",
-    btnTerms: "Terms of Service",
+    stateSC: "Superconducting",
+    stateN: "Normal",
+
+    readoutV727: "V7-27 — heater / RN1",
+    readoutV734: "V7-34 — thermometer / RN2",
+    readoutV238: "V2-38 — thermocouple ΔT",
+    readoutThermCurrent: "Thermometer current",
+
+    colId: "#",
+    colTemp: "T (K)",
+    colPower: "P (mW)",
+    colDeltaT: "ΔT (K)",
+    colLambda: "λ(T) (W/m·K)",
+    colState: "State",
+    noResultsSidebar: "Set the target temperature, switch on the gradient heater, and run a sweep (or tap Record point) to log λ(T) rows.",
+
+    chartLegendSC: "Superconducting (model)",
+    chartLegendN: "Normal (model)",
+    chartLegendPointsSC: "Recorded — SC",
+    chartLegendPointsN: "Recorded — N",
   },
 
   uk: {
-    labNumber: "Лабораторна робота — ефект Шубнікова-де Гааза", // TODO: вкажіть номер роботи
-    appTitle: "Ефект Шубнікова–де Гааза у вісмуті",
-    appSubtitle: "3D-кріостат і соленоїд · Перетягніть для огляду · Прокрутіть для масштабу",
+    labNumber: "ЛАБ. 05",
+    appTitle: "Теплопровідність свинцю у надпровідному стані",
+    appSubtitle: "3D-кріостат · Перетягніть для огляду · Прокрутіть для масштабу",
 
     statusIdle: "ОЧІКУВАННЯ",
-    statusRamping: "НАРОЩУВАННЯ ПОЛЯ",
-    statusMeasuring: "ВИМІРЮВАННЯ",
-    statusQuench: "ЗРИВ НАДПРОВІДНОСТІ",
+    statusManual: "РУЧНИЙ РЕЖИМ",
+    statusSweeping: "РОЗГОРТКА",
 
-    btnSettings: "⚙ Налаштування",
-    labelLanguage: "Мова",
+    connOpen: "ПІДКЛЮЧЕНО",
+    connConnecting: "ПІДКЛЮЧЕННЯ…",
+    connClosed: "НЕМАЄ З'ЄДНАННЯ",
 
     secCryostat: "Кріостат",
-    labelTemperature: "Температура",
-    temp42: "4.2 К (рідкий гелій)",
-    temp21: "2.1 К (відкачаний гелій)",
-
-    secSweep: "Розгортка поля",
-    labelSweepMode: "Режим",
-    modeContinuous: "Автоматична розгортка",
-    modeDiscrete: "Дискретний крок",
-    labelRampRate: "Швидкість наростання",
-    labelFieldStep: "Крок поля ΔH",
-
-    btnStartSweep: "Почати розгортку",
-    btnRunStep: "Виконати крок",
-    btnReset: "Скинути",
-    btnClearQuench: "Підтвердити та скинути",
-
+    secHeaters: "Нагрівачі",
+    secField: "Магнітне поле",
     secLive: "Поточні дані",
-    liveField: "H (кЕ)",
-    liveCurrent: "I_сол (А)",
-    liveUx: "Ux (мВ)",
-    liveRho: "ρ/ρ0",
-    liveTime: "t (с)",
-
-    btnRecordPoint: "Записати точку",
-
+    secReadouts: "Показники приладів",
     secMeasurements: "Вимірювання",
-    noResultsSidebar: "Проведіть розгортку поля і натисніть «Записати точку», щоб зберегти значення ρ(H) для FFT-аналізу.",
-    colId: "#",
-    colField: "H (кЕ)",
-    colInvField: "1/H (кЕ⁻¹)",
-    colRho: "ρ/ρ0",
+    secChart: "λ(T): надпровідний і нормальний стан",
+
+    labelBaseTemp: "Цільова температура",
+    labelGradientHeater: "Нагрівач градієнта",
+    labelBreakawayHeater: "Нагрівач відриву",
+    labelSolenoidCurrent: "Струм соленоїда (поле)",
+
+    btnStartSweep: "Розгортка 2→10 К",
+    btnStop: "Зупинити",
+    btnReset: "Скинути",
+    btnRecordPoint: "Записати точку",
     btnClear: "Очистити",
 
-    quenchWarningTitle: "Зрив надпровідності",
-    quenchWarningBody:
-      "Струм соленоїда змінювався надто швидко, або коло було розірване. Шунт розрядив поле. Повторне увімкнення заблоковано на кілька хвилин.",
+    liveTemp: "T (К)",
+    liveTarget: "T ціль (К)",
+    liveField: "H (Е)",
+    liveCriticalField: "Hc(T) (Е)",
+    liveState: "Стан",
+    liveDeltaT: "ΔT (К)",
+    liveLambda: "λ(T) (Вт/м·К)",
+    liveTime: "t (с)",
 
-    noResults: "Поки немає результатів.",
-    btnAbout: "ℹ Про нас",
-    aboutTitle: "Про проєкт",
-    aboutDeveloperRole: "Розробник та головний автор",
-    aboutDeveloperDesc:
-      "Корнієнко Андрій Андрійович — здобувач освіти бакалаврського рівня фізичного факультету Харківського національного університету імені В. Н. Каразіна.",
-    aboutSupervisorRole: "Науковий керівник та співрозробник",
-    aboutSupervisorDesc:
-      "Валерія Юріївна Гресь — кандидат технічних наук, доцент. Відповідальна за фізичні консультації, перевірку логіки, рев'ю коду та автор оригінальних лабораторних робіт.",
-    aboutYear: "Рік розробки",
-    aboutContact: "Контакти",
-    btnTerms: "Умови використання",
+    stateSC: "Надпровідний",
+    stateN: "Нормальний",
+
+    readoutV727: "В7-27 — нагрівач / RN1",
+    readoutV734: "В7-34 — термометр / RN2",
+    readoutV238: "В2-38 — термопара ΔT",
+    readoutThermCurrent: "Струм термометра",
+
+    colId: "#",
+    colTemp: "T (К)",
+    colPower: "P (мВт)",
+    colDeltaT: "ΔT (К)",
+    colLambda: "λ(T) (Вт/м·К)",
+    colState: "Стан",
+    noResultsSidebar: "Встановіть цільову температуру, увімкніть нагрівач градієнта і запустіть розгортку (або натисніть «Записати точку»), щоб зберегти значення λ(T).",
+
+    chartLegendSC: "Надпровідний (модель)",
+    chartLegendN: "Нормальний (модель)",
+    chartLegendPointsSC: "Записано — СП",
+    chartLegendPointsN: "Записано — Н",
   },
 };
-
-export function t(dict, key, vars) {
-  let str = dict?.[key] ?? key;
-  if (vars) {
-    for (const [k, v] of Object.entries(vars)) {
-      str = str.replace(`{${k}}`, v);
-    }
-  }
-  return str;
-}
