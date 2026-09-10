@@ -111,7 +111,7 @@ export function ControlPanel({
   const isSweeping = phase === PHASE.SWEEPING;
 
   return (
-    <aside style={S.sidebar}>
+    <aside style={S.sidebar} className="lab-sidebar">
       {/* Connection badge */}
       <div
         style={{

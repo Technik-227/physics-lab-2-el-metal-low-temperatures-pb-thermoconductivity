@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { PHASE, T_MIN_K, T_MAX_K, DEFAULT_SWEEP_STEP_K, DEFAULT_SWEEP_DWELL_S } from "./constants";
 
-let nextManualPointId = -1; // negative ids so manual points never collide with backend-assigned ids
+let nextManualPointId = -1;
 
 const RESET_TELEMETRY = {
   temperatureK: T_MIN_K,
@@ -33,13 +33,12 @@ export const useThermalStore = create((set, get) => ({
 
   ...RESET_TELEMETRY,
 
-  dataset: [], // recorded {id, temperatureK, powerMW, deltaTK, lambdaWmK, state}
+  dataset: [],
   liveHistory: [],
 
   connectionStatus: "closed",
   reconnectInfo: { attempt: 0, max: 0 },
 
-  // ── Telemetry ingestion (called by useThermalSocket on EVT_DATA) ──────
   applyServerFrame: (frame) =>
     set((s) => ({
       temperatureK: frame.temperatureK,
@@ -69,9 +68,6 @@ export const useThermalStore = create((set, get) => ({
   addRecordedPoint: (point) =>
     set((s) => ({ dataset: [...s.dataset, { ...point, source: "sweep" }] })),
 
-  // Manual point capture, reading whatever is currently in the live
-  // telemetry fields — mirrors the SdH lab's recordPoint() pattern so a
-  // student can log a reading at any moment, not just during an auto-sweep.
   recordPoint: () => {
     const s = get();
     if (s.lambdaWmK <= 0) return;
@@ -95,7 +91,6 @@ export const useThermalStore = create((set, get) => ({
 
   reset: () => set({ ...RESET_TELEMETRY, dataset: [], liveHistory: [] }),
 
-  // ── Command payload builders (consumed by useThermalSocket) ───────────
   buildSetBaseTempPayload: (temperatureK) => ({ temperatureK }),
   buildSetGradientHeaterPayload: (on, powerMW) => ({ on, powerMW: powerMW ?? get().gradientPowerMW }),
   buildSetBreakawayHeaterPayload: (on, powerMW) => ({ on, powerMW: powerMW ?? get().breakawayPowerMW }),

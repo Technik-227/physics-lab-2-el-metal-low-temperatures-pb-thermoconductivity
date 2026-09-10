@@ -1,6 +1,5 @@
 import React, { useMemo } from "react";
 import * as THREE from "three";
-//import { LabBench } from "./components3D"; // shared bench geometry, reused as-is
 import {
   PHASE,
   CRYOSTAT_BASE_Y,
@@ -26,6 +25,10 @@ import {
   GRADIENT_HEATER_Y,
   BREAKAWAY_HEATER_Y,
   INSTR_DEPTH,
+  BENCH_TOP_Y,
+  BENCH_WIDTH,
+  BENCH_DEPTH,
+  BENCH_TOP_THICKNESS,
   RENDER_ORDER,
   MAT_FRAME_METAL,
   MAT_BRASS_FITTING,
@@ -34,6 +37,7 @@ import {
   MAT_INSTRUMENT_CASE,
   MAT_INSTRUMENT_FACE,
   MAT_GOLD_LEAD,
+  MAT_BASE_WOOD,
   MAT_N2_SHIELD,
   MAT_VACUUM_JACKET,
   MAT_COPPER_BLOCK,
@@ -49,8 +53,6 @@ function hlt(baseMat, active) {
   return { ...baseMat, emissive: "#00cfff", emissiveIntensity: 0.5 };
 }
 
-// Local copies of the small geometry helpers used by the SdH lab's
-// components3D.jsx (not exported there, so re-declared here).
 function HollowRing({ position, height = 0.01, innerRadius, outerRadius, material, rotation = [Math.PI / 2, 0, 0] }) {
   const geometry = useMemo(() => {
     const shape = new THREE.Shape();
@@ -95,10 +97,33 @@ function RoutedWire({ points, color = "#e8c25a", radius = 0.0018 }) {
   );
 }
 
-// ── Nested cryostat: outer vacuum jacket -> 80K N2 radiation screen ->
-//    inner He chamber (implicit, unlabeled liquid fill not modeled since
-//    this lab runs in the 2-10K pumped/solid-exchange-gas regime rather
-//    than a liquid-He bath view). ──────────────────────────────────────
+function LabBench() {
+  const w = BENCH_WIDTH,
+    d = BENCH_DEPTH,
+    topH = BENCH_TOP_THICKNESS,
+    legH = BENCH_TOP_Y - topH;
+
+  return (
+    <group>
+      <mesh position={[0, BENCH_TOP_Y - topH / 2, 0]} castShadow receiveShadow>
+        <boxGeometry args={[w, topH, d]} />
+        <meshStandardMaterial {...MAT_BASE_WOOD} />
+      </mesh>
+      {[
+        [-w / 2 + 0.05, -d / 2 + 0.05],
+        [w / 2 - 0.05, -d / 2 + 0.05],
+        [-w / 2 + 0.05, d / 2 - 0.05],
+        [w / 2 - 0.05, d / 2 - 0.05],
+      ].map(([x, z], i) => (
+        <mesh key={i} position={[x, legH / 2, z]} castShadow receiveShadow>
+          <boxGeometry args={[0.04, legH, 0.04]} />
+          <meshStandardMaterial {...MAT_FRAME_METAL} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 export function ThermalCryostat({ highlighted = false }) {
   const jacketMat = hlt(MAT_FROSTED_STEEL, highlighted);
 
@@ -138,8 +163,10 @@ export function ThermalCryostat({ highlighted = false }) {
       </mesh>
 
       {/* 80K nitrogen radiation screen — polished aluminum cylinder floating
-          in the vacuum space, open-ended so the sample stack is visible
-          through it (a partial "cut-away" ring rather than a full tube). */}
+          in the vacuum space (not visible from outside the opaque jacket in
+          normal operation — matches how the SdH lab's own dewar wall hides
+          its interior too — but modeled for correctness / future cutaway
+          camera modes). */}
       <mesh position={[0, CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT * 0.52, 0]} renderOrder={RENDER_ORDER.N2_SCREEN} castShadow receiveShadow>
         <cylinderGeometry
           args={[N2_SCREEN_RADIUS, N2_SCREEN_RADIUS, CRYOSTAT_HEIGHT * 0.72, 40, 1, true, 0, Math.PI * 1.5]}
@@ -194,36 +221,45 @@ function SemiconductorThermometer({ position, highlighted = false }) {
   );
 }
 
-// ── Copper block + lead sample + heaters + thermocouple + thermometer ──
+function useSampleWirePoints() {
+  return useMemo(() => {
+    const upperTapY = SAMPLE_CENTER_Y + TAP_GAP_M / 2;
+    const lowerTapY = SAMPLE_CENTER_Y - TAP_GAP_M / 2;
+
+    return {
+      upperTapY,
+      lowerTapY,
+      currentLeadTopPts: [
+        [0, GRADIENT_HEATER_Y + 0.01, 0],
+        [0, NECK_TOP_Y - 0.02, 0],
+      ],
+      currentLeadBottomPts: [
+        [0, BREAKAWAY_HEATER_Y - 0.01, 0],
+        [0, CRYOSTAT_BASE_Y - 0.02, 0],
+      ],
+      thermocoupleUpperPts: [
+        [SAMPLE_RADIUS, upperTapY, 0],
+        [SAMPLE_RADIUS + 0.014, upperTapY, 0],
+        [SAMPLE_RADIUS + 0.014, NECK_TOP_Y - 0.03, 0],
+      ],
+      thermocoupleLowerPts: [
+        [SAMPLE_RADIUS, lowerTapY, 0],
+        [SAMPLE_RADIUS + 0.014, lowerTapY, 0],
+        [SAMPLE_RADIUS + 0.014, NECK_TOP_Y - 0.03, 0],
+      ],
+      thermometerLeadPts: [
+        [0, SAMPLE_CENTER_Y, SAMPLE_RADIUS + 0.006],
+        [0.016, SAMPLE_CENTER_Y, SAMPLE_RADIUS + 0.006],
+        [0.016, NECK_TOP_Y - 0.03, 0],
+      ],
+    };
+  }, []);
+}
+
 export function SampleAssembly({ gradientHeaterOn = false, breakawayHeaterOn = false, highlighted = null }) {
   const is = (name) => highlighted === name;
-
-  const upperTapY = SAMPLE_CENTER_Y + TAP_GAP_M / 2;
-  const lowerTapY = SAMPLE_CENTER_Y - TAP_GAP_M / 2;
-
-  const currentLeadTopPts = [
-    [0, GRADIENT_HEATER_Y + 0.01, 0],
-    [0, NECK_TOP_Y - 0.02, 0],
-  ];
-  const currentLeadBottomPts = [
-    [0, BREAKAWAY_HEATER_Y - 0.01, 0],
-    [0, CRYOSTAT_BASE_Y - 0.02, 0],
-  ];
-  const thermocoupleUpperPts = [
-    [SAMPLE_RADIUS, upperTapY, 0],
-    [SAMPLE_RADIUS + 0.014, upperTapY, 0],
-    [SAMPLE_RADIUS + 0.014, NECK_TOP_Y - 0.03, 0],
-  ];
-  const thermocoupleLowerPts = [
-    [SAMPLE_RADIUS, lowerTapY, 0],
-    [SAMPLE_RADIUS + 0.014, lowerTapY, 0],
-    [SAMPLE_RADIUS + 0.014, NECK_TOP_Y - 0.03, 0],
-  ];
-  const thermometerLeadPts = [
-    [0, SAMPLE_CENTER_Y, SAMPLE_RADIUS + 0.006],
-    [0.016, SAMPLE_CENTER_Y, SAMPLE_RADIUS + 0.006],
-    [0.016, NECK_TOP_Y - 0.03, 0],
-  ];
+  const { upperTapY, lowerTapY, currentLeadTopPts, currentLeadBottomPts, thermocoupleUpperPts, thermocoupleLowerPts, thermometerLeadPts } =
+    useSampleWirePoints();
 
   return (
     <group>
@@ -299,7 +335,35 @@ function InstrumentBox({ position, rotationY = 0, width = 0.14, height = 0.09, d
   );
 }
 
-// ── Full apparatus ───────────────────────────────────────────────────────
+function useBenchWirePoints({ v727Pos, v734Pos, v238Pos }) {
+  return useMemo(() => {
+    const neckTop = [0, NECK_TOP_Y, 0];
+
+    const heaterLoop = [
+      neckTop,
+      [neckTop[0] - 0.06, NECK_TOP_Y + 0.05, neckTop[2] - 0.06],
+      [v727Pos[0] + 0.04, v727Pos[1] + 0.09, v727Pos[2] - 0.02],
+      [v727Pos[0], v727Pos[1] + 0.03, v727Pos[2]],
+    ];
+
+    const thermometerLoop = [
+      neckTop,
+      [neckTop[0] + 0.05, NECK_TOP_Y + 0.05, neckTop[2] - 0.05],
+      [v734Pos[0] - 0.03, v734Pos[1] + 0.09, v734Pos[2] - 0.02],
+      [v734Pos[0], v734Pos[1] + 0.03, v734Pos[2]],
+    ];
+
+    const thermocoupleLoop = [
+      neckTop,
+      [neckTop[0] + 0.04, NECK_TOP_Y + 0.05, neckTop[2] + 0.06],
+      [v238Pos[0] - 0.02, v238Pos[1] + 0.09, v238Pos[2] - 0.03],
+      [v238Pos[0], v238Pos[1] + 0.03, v238Pos[2]],
+    ];
+
+    return { heaterLoop, thermometerLoop, thermocoupleLoop };
+  }, [v727Pos, v734Pos, v238Pos]);
+}
+
 export function ThermalConductivityApparatus({ phase = PHASE.IDLE, gradientHeaterOn = false, breakawayHeaterOn = false, highlightedPart = null }) {
   const is = (name) => highlightedPart === name;
 
@@ -307,9 +371,11 @@ export function ThermalConductivityApparatus({ phase = PHASE.IDLE, gradientHeate
   const v734Pos = [0.3, CRYOSTAT_BASE_Y, -0.18];
   const v238Pos = [0.28, CRYOSTAT_BASE_Y, 0.2];
 
+  const { heaterLoop, thermometerLoop, thermocoupleLoop } = useBenchWirePoints({ v727Pos, v734Pos, v238Pos });
+
   return (
     <group>
-      {/*<LabBench />*/}
+      <LabBench />
 
       <ThermalCryostat highlighted={is("Cryostat")} />
       <SampleAssembly gradientHeaterOn={gradientHeaterOn} breakawayHeaterOn={breakawayHeaterOn} highlighted={highlightedPart} />
@@ -317,6 +383,11 @@ export function ThermalConductivityApparatus({ phase = PHASE.IDLE, gradientHeate
       <InstrumentBox position={v727Pos} rotationY={Math.PI * 0.15} label="V7-27" readoutColor="#0284c7" highlighted={is("V727")} />
       <InstrumentBox position={v734Pos} rotationY={-Math.PI * 0.25} label="V7-34" readoutColor="#48d68a" highlighted={is("V734")} />
       <InstrumentBox position={v238Pos} rotationY={Math.PI * 0.85} width={0.15} height={0.1} label="V2-38" readoutColor="#00d4b0" highlighted={is("V238")} />
+
+      {/* Wiring from the cryostat neck out to each instrument */}
+      <RoutedWire points={heaterLoop} color={gradientHeaterOn ? "#ff6a3d" : "#e8c25a"} radius={0.0016} />
+      <RoutedWire points={thermometerLoop} color="#9aa4b2" radius={0.0014} />
+      <RoutedWire points={thermocoupleLoop} color="#00d4b0" radius={0.0014} />
     </group>
   );
 }

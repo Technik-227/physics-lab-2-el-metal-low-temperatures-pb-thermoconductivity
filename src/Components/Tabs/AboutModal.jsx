@@ -1,10 +1,10 @@
 import React from "react";
 import { T, btnStyle } from "../styles";
-import { useSimStore } from "../store";
+import { useThermalStore } from "../store";
 import { TRANSLATIONS } from "../translations";
 
 export function AboutModal({ isOpen, onClose }) {
-  const language = useSimStore((s) => s.language);
+  const language = useThermalStore((s) => s.language);
   const L = TRANSLATIONS[language] || TRANSLATIONS.en;
 
   if (!isOpen) return null;

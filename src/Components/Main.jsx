@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 
@@ -8,6 +8,10 @@ import { Scene3D } from "./Scene3D";
 import { ControlPanel } from "../Components/Components/Controlpanel";
 import { HardwareReadouts } from "../Components/Components/Hardwarereadouts";
 import { LambdaChart } from "../Components/Components/Lambdachart";
+import { ResultsPanel } from "../Components/Components/ResultsPanel";
+import { TermsModal } from "./Tabs/TermsModal";
+import { SettingsModal } from "./Tabs/SettingsModal";
+import { AboutModal } from "./Tabs/AboutModal";
 
 import { T, S } from "./styles";
 import { PHASE } from "./constants";
@@ -16,10 +20,13 @@ import { TRANSLATIONS } from "./translations";
 export default function ThermalConductivityLabMain() {
   const socket = useThermalSocket();
 
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+
   const language = useThermalStore((s) => s.language);
   const L = TRANSLATIONS[language] || TRANSLATIONS.en;
 
-  // Telemetry
   const phase = useThermalStore((s) => s.phase);
   const connectionStatus = useThermalStore((s) => s.connectionStatus);
   const temperatureK = useThermalStore((s) => s.temperatureK);
@@ -43,15 +50,11 @@ export default function ThermalConductivityLabMain() {
   const elapsedTime = useThermalStore((s) => s.elapsedTime);
   const dataset = useThermalStore((s) => s.dataset);
 
-  // Client-side actions
   const recordPoint = useThermalStore((s) => s.recordPoint);
   const clearDataset = useThermalStore((s) => s.clearDataset);
   const buildSetBaseTempPayload = useThermalStore((s) => s.buildSetBaseTempPayload);
   const buildStartSweepPayload = useThermalStore((s) => s.buildStartSweepPayload);
 
-  // ── Handlers: mutate local optimistic state is unnecessary here — the
-  // Go backend is authoritative, so these just forward commands over the
-  // socket and let the next EVT_DATA frame update the store. ─────────────
   const handleSetBaseTemp = (t) => socket.setBaseTemp(buildSetBaseTempPayload(t).temperatureK);
   const handleSetGradientHeater = (on, powerMW) => socket.setGradientHeater(on, powerMW);
   const handleSetBreakawayHeater = (on, powerMW) => socket.setBreakawayHeater(on, powerMW);
@@ -74,6 +77,54 @@ export default function ThermalConductivityLabMain() {
             {L.labNumber}
           </div>
           <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600, letterSpacing: "0.03em" }}>{L.appTitle}</h1>
+        </div>
+
+        {/* Action Buttons */}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            onClick={() => setTermsOpen(true)}
+            style={{
+              background: termsOpen ? T.input : "transparent",
+              border: `1px solid ${T.borderMid}`,
+              borderRadius: 6,
+              color: T.textMut,
+              fontSize: 12,
+              padding: "6px 10px",
+              cursor: "pointer",
+            }}
+          >
+            {L.btnTerms || "📋 Terms"}
+          </button>
+
+          <button
+            onClick={() => setAboutOpen(true)}
+            style={{
+              background: aboutOpen ? T.input : "transparent",
+              border: `1px solid ${T.borderMid}`,
+              borderRadius: 6,
+              color: T.textMut,
+              fontSize: 12,
+              padding: "6px 10px",
+              cursor: "pointer",
+            }}
+          >
+            {L.btnAbout || "About"}
+          </button>
+
+          <button
+            onClick={() => setSettingsOpen(true)}
+            style={{
+              background: settingsOpen ? T.input : "transparent",
+              border: `1px solid ${T.borderMid}`,
+              borderRadius: 6,
+              color: T.textMut,
+              fontSize: 12,
+              padding: "6px 10px",
+              cursor: "pointer",
+            }}
+          >
+            {L.btnSettings || "Settings"}
+          </button>
         </div>
 
         <div
@@ -137,6 +188,7 @@ export default function ThermalConductivityLabMain() {
         </div>
 
         <div
+          className="lab-info"
           style={{
             width: 380,
             maxWidth: 380,
@@ -158,8 +210,13 @@ export default function ThermalConductivityLabMain() {
             thermometerOhm={thermometerOhm}
           />
           <LambdaChart L={L} dataset={dataset} />
+          <ResultsPanel L={L} dataset={dataset} />
         </div>
       </div>
+
+      <TermsModal isOpen={termsOpen} onClose={() => setTermsOpen(false)} />
+      <AboutModal isOpen={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }

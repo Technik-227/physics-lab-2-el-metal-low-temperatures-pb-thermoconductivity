@@ -2,8 +2,6 @@ import { useRef, useCallback, useEffect } from "react";
 import { useThermalStore } from "../store";
 import { CMD, EVT } from "../constants";
 
-// Default backend WS endpoint. Override with VITE_THERMAL_WS_URL (Vite) or
-// REACT_APP_THERMAL_WS_URL (CRA) in your environment for other deployments.
 const DEFAULT_WS_URL = "ws://localhost:8080/ws";
 
 function resolveWsUrl() {
@@ -56,11 +54,8 @@ export function useThermalSocket() {
           store.addRecordedPoint(msg.data);
           break;
         case EVT.SWEEP_COMPLETE:
-          // sweepActive will already have flipped false via the next EVT_DATA frame
           break;
         case EVT.PHASE_CHANGE:
-          // telemetry (isSuperconducting) already arrives via EVT_DATA; this
-          // event is available if you want to trigger a toast/highlight.
           break;
         default:
           break;

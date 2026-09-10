@@ -1,8 +1,3 @@
-// Display-only mirror of backend/physics.go's formulas. The Go backend is
-// the authoritative simulation (streamed over the WebSocket); this module
-// exists purely so the UI can draw the smooth theoretical λ(T) curves for
-// the superconducting and normal states behind the recorded data points.
-// Keep these formulas in sync with the backend if either changes.
 import { TC_K, HC0_OE } from "./constants";
 
 export function criticalFieldOe(tK) {

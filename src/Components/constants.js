@@ -1,40 +1,7 @@
-// Geometry, materials and lab-wide constants for the
-// "Thermal Conductivity of Lead in the Superconducting State" lab.
-//
-// This module assumes it lives alongside the existing SdH-effect lab (e.g.
-// src/labs/ThermalConductivityLab/ next to src/labs/SdHLab/) and reuses its
-// shared table/bench geometry and a few material presets so both labs share
-// one visual language. Adjust the import path below if your project layout
-// differs.
-/*import {
-  TABLE_TOP_Y as SHARED_TABLE_TOP_Y,
-  MAT_FRAME_METAL,
-  MAT_BRASS_FITTING,
-  MAT_FROSTED_STEEL,
-  MAT_TERMINAL,
-  MAT_INSTRUMENT_CASE,
-  MAT_INSTRUMENT_FACE,
-  MAT_GOLD_LEAD,
-  MAT_BASE_WOOD,
-} from "./constants";
-
-export {
-  MAT_FRAME_METAL,
-  MAT_BRASS_FITTING,
-  MAT_FROSTED_STEEL,
-  MAT_TERMINAL,
-  MAT_INSTRUMENT_CASE,
-  MAT_INSTRUMENT_FACE,
-  MAT_GOLD_LEAD,
-  MAT_BASE_WOOD,
-};*/
-
-// ── Physical / apparatus constants (mirrored from the Go backend — keep in
-//    sync with backend/physics.go if either side changes) ──────────────────
 export const ROD_DIAMETER_MM = 4.35;
 export const THERMOCOUPLE_GAP_MM = 50;
 export const TC_K = 7.2;
-export const HC0_OE = 306; // as specified for this lab; see backend/physics.go note
+export const HC0_OE = 306;
 export const SOLENOID_OE_PER_AMP = 650;
 export const THERMOMETER_CURRENT_UA = 10;
 export const T_MIN_K = 2.0;
@@ -72,7 +39,11 @@ export const EVT = {
 };
 
 // ── Scene geometry ───────────────────────────────────────────────────────
-export const TABLE_TOP_Y = 0;
+// NOTE: this must match the bench height the camera/OrbitControls in
+// Main.jsx are framed for (target [0, 0.9, 0], camera [0.8, 1.1, 0.8]) —
+// that framing assumes a ~0.72 benchtop, same as the SdH lab. Setting this
+// to 0 drops the whole apparatus far below the camera's orbit target.
+export const TABLE_TOP_Y = 0.72;
 
 export const OUTER_JACKET_RADIUS = 0.15;
 export const OUTER_JACKET_WALL = 0.01;
@@ -110,6 +81,12 @@ export const BREAKAWAY_HEATER_Y = SAMPLE_CENTER_Y - SAMPLE_LENGTH / 2 - 0.006;
 
 export const INSTR_DEPTH = 0.09;
 
+// Bench (self-contained — no cross-lab import).
+export const BENCH_TOP_Y = TABLE_TOP_Y;
+export const BENCH_WIDTH = 1.3;
+export const BENCH_DEPTH = 0.8;
+export const BENCH_TOP_THICKNESS = 0.03;
+
 export const RENDER_ORDER = {
   N2_SCREEN: 1,
   VACUUM_JACKET: 2,
@@ -137,3 +114,12 @@ export const MAT_HEATER_COIL = { color: "#c98a2f", metalness: 0.7, roughness: 0.
 export const MAT_HEATER_COIL_ACTIVE = { color: "#ff6a3d", emissive: "#ff6a3d", emissiveIntensity: 0.6, metalness: 0.5, roughness: 0.35 };
 export const MAT_THERMOCOUPLE_WIRE = { color: "#e8c25a", metalness: 0.85, roughness: 0.3 };
 export const MAT_THERMOMETER_BODY = { color: "#3a3f47", metalness: 0.6, roughness: 0.35 };
+
+export const MAT_FRAME_METAL = { color: "#606870", metalness: 0.8, roughness: 0.3 };
+export const MAT_BRASS_FITTING = { color: "#d4af37", metalness: 0.85, roughness: 0.35 };
+export const MAT_FROSTED_STEEL = { color: "#8a95a5", metalness: 0.7, roughness: 0.4 };
+export const MAT_TERMINAL = { color: "#1e293b", metalness: 0.5, roughness: 0.3 };
+export const MAT_INSTRUMENT_CASE = { color: "#1f2937", metalness: 0.4, roughness: 0.5 };
+export const MAT_INSTRUMENT_FACE = { color: "#111827", metalness: 0.2, roughness: 0.8 };
+export const MAT_GOLD_LEAD = { color: "#f59e0b", metalness: 0.9, roughness: 0.2 };
+export const MAT_BASE_WOOD = { color: "#2a1e11", metalness: 0.1, roughness: 0.75 };

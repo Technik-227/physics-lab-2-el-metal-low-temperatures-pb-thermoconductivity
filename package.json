@@ -17,6 +17,8 @@
     "@types/react-dom": "^19.2.3",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
+    "all": "^0.0.0",
+    "react": "^19.2.8",
     "react-dom": "^19.2.6",
     "react-scripts": "5.0.1",
     "three": "^0.183.2",

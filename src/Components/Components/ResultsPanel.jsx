@@ -1,31 +1,62 @@
 import React from "react";
 import { T, S } from "../styles";
 
-function Readout({ label, value, unit, color }) {
+export function ResultsPanel({ L, dataset }) {
   return (
-    <div style={S.liveStat}>
-      <span style={{ fontSize: 10, color: T.textDim, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</span>
-      <span style={{ fontFamily: T.mono, fontSize: 16, fontWeight: 700, color: color || T.accent2 }}>
-        {value}
-        {unit ? <span style={{ fontSize: 11, color: T.textDim, marginLeft: 4 }}>{unit}</span> : null}
-      </span>
-    </div>
-  );
-}
+    <section style={{ ...S.results, overflowY: "hidden" }}>
+      <div style={S.secTitle}>{L.secMeasurements}</div>
 
-export function HardwareReadouts({ L, voltmeterV727mV, voltmeterV734mV, voltmeterV238uV, thermometerCurrentUA, thermometerOhm }) {
-  return (
-    <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={S.secTitle}>{L.secReadouts}</div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <Readout label={L.readoutV727} value={voltmeterV727mV.toFixed(2)} unit="mV" color="#0284c7" />
-        <Readout label={L.readoutV734} value={voltmeterV734mV.toFixed(2)} unit="mV" color={T.green} />
-        <Readout label={L.readoutV238} value={voltmeterV238uV.toFixed(2)} unit="µV" color={T.accent2} />
-        <Readout label={L.readoutThermCurrent} value={thermometerCurrentUA.toFixed(1)} unit="µA" color={T.textMut} />
-      </div>
-      <div style={{ fontSize: 10, color: T.textDim }}>
-        R(thermometer) = {thermometerOhm.toFixed(0)} Ω
-      </div>
-    </div>
+      {dataset.length === 0 ? (
+        <p style={{ fontSize: 12, color: T.textDim, lineHeight: 1.6, marginTop: 8 }}>{L.noResultsSidebar}</p>
+      ) : (
+        <div style={{ overflowY: "auto", flex: 1, minHeight: 0, marginTop: 8 }}>
+          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontFamily: T.mono, fontSize: 11 }}>
+            <thead style={{ position: "sticky", top: 0, background: T.panel, zIndex: 1 }}>
+              <tr>
+                {[L.colId, L.colTemp, L.colPower, L.colDeltaT, L.colLambda, L.colState].map((h) => (
+                  <th
+                    key={h}
+                    style={{
+                      textAlign: "left",
+                      padding: "5px 6px",
+                      color: T.textDim,
+                      borderBottom: `1px solid ${T.border}`,
+                      fontSize: 9,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.05em",
+                    }}
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {dataset.map((r, i) => (
+                <tr key={r.id}>
+                  <td style={{ padding: "5px 6px", color: T.textMut, borderBottom: `1px solid ${T.border}` }}>{i + 1}</td>
+                  <td style={{ padding: "5px 6px", color: T.textPri, borderBottom: `1px solid ${T.border}` }}>{r.temperatureK.toFixed(2)}</td>
+                  <td style={{ padding: "5px 6px", color: T.textMut, borderBottom: `1px solid ${T.border}` }}>{r.powerMW.toFixed(2)}</td>
+                  <td style={{ padding: "5px 6px", color: T.textMut, borderBottom: `1px solid ${T.border}` }}>{r.deltaTK.toFixed(4)}</td>
+                  <td style={{ padding: "5px 6px", color: T.accent2, fontWeight: 700, borderBottom: `1px solid ${T.border}` }}>
+                    {r.lambdaWmK.toFixed(2)}
+                  </td>
+                  <td
+                    style={{
+                      padding: "5px 6px",
+                      color: r.state === "SC" ? T.accent2 : T.red,
+                      fontWeight: 700,
+                      borderBottom: `1px solid ${T.border}`,
+                    }}
+                  >
+                    {r.state}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
