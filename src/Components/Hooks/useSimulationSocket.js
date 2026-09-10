@@ -1,6 +1,6 @@
 import { useRef, useCallback, useEffect } from "react";
-import { useThermalStore } from "./store";
-import { CMD, EVT } from "./constants";
+import { useThermalStore } from "../store";
+import { CMD, EVT } from "../constants";
 
 // Default backend WS endpoint. Override with VITE_THERMAL_WS_URL (Vite) or
 // REACT_APP_THERMAL_WS_URL (CRA) in your environment for other deployments.

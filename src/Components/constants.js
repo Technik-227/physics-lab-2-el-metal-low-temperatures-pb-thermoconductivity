@@ -16,7 +16,7 @@ import {
   MAT_INSTRUMENT_FACE,
   MAT_GOLD_LEAD,
   MAT_BASE_WOOD,
-} from "../constants";
+} from "./constants";
 
 export {
   MAT_FRAME_METAL,
@@ -72,7 +72,7 @@ export const EVT = {
 };
 
 // ── Scene geometry ───────────────────────────────────────────────────────
-export const TABLE_TOP_Y = SHARED_TABLE_TOP_Y;
+export const TABLE_TOP_Y = 0;
 
 export const OUTER_JACKET_RADIUS = 0.15;
 export const OUTER_JACKET_WALL = 0.01;

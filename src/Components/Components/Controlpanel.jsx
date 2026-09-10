@@ -1,6 +1,6 @@
 import React from "react";
 import { T, S, btnStyle } from "../styles";
-import { PHASE, T_MIN_K, T_MAX_K } from "./constants";
+import { PHASE, T_MIN_K, T_MAX_K } from "../constants";
 
 function ParamRow({ label, children }) {
   return (

@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import { T, S } from "../styles";
-import { T_MIN_K, T_MAX_K, TC_K } from "./constants";
-import { normalLambda, supercondLambda } from "./physicsModel";
+import { T_MIN_K, T_MAX_K, TC_K } from "../constants";
+import { normalLambda, supercondLambda } from "../physicsEngine.js";
 
 const WIDTH = 480;
 const HEIGHT = 240;

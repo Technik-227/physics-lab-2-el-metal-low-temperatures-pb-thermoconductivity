@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import * as THREE from "three";
-import { LabBench } from "../components3D"; // shared bench geometry, reused as-is
+//import { LabBench } from "./components3D"; // shared bench geometry, reused as-is
 import {
   PHASE,
   CRYOSTAT_BASE_Y,
@@ -309,7 +309,7 @@ export function ThermalConductivityApparatus({ phase = PHASE.IDLE, gradientHeate
 
   return (
     <group>
-      <LabBench />
+      {/*<LabBench />*/}
 
       <ThermalCryostat highlighted={is("Cryostat")} />
       <SampleAssembly gradientHeaterOn={gradientHeaterOn} breakawayHeaterOn={breakawayHeaterOn} highlighted={highlightedPart} />

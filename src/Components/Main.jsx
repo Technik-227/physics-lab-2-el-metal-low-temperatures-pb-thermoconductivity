@@ -3,14 +3,13 @@ import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 
 import { useThermalStore } from "./store";
-import { useThermalSocket } from "./useThermalSocket";
+import { useThermalSocket } from "./Hooks/useSimulationSocket";
 import { Scene3D } from "./Scene3D";
-import { ControlPanel } from "./ControlPanel";
-import { HardwareReadouts } from "./HardwareReadouts";
-import { LambdaChart } from "./LambdaChart";
-import { ResultsPanel } from "./ResultsPanel";
+import { ControlPanel } from "../Components/Components/Controlpanel";
+import { HardwareReadouts } from "../Components/Components/Hardwarereadouts";
+import { LambdaChart } from "../Components/Components/Lambdachart";
 
-import { T, S } from "../styles";
+import { T, S } from "./styles";
 import { PHASE } from "./constants";
 import { TRANSLATIONS } from "./translations";
 
@@ -159,7 +158,6 @@ export default function ThermalConductivityLabMain() {
             thermometerOhm={thermometerOhm}
           />
           <LambdaChart L={L} dataset={dataset} />
-          <ResultsPanel L={L} dataset={dataset} />
         </div>
       </div>
     </div>
