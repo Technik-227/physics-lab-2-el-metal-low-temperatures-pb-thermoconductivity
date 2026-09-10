@@ -35,7 +35,7 @@ export function LambdaChart({ L, dataset }) {
     return { normalCurve: nPts, scCurve: scPts, maxY: curveMax * 1.15 };
   }, [dataset]);
 
-  const { x, y, innerW, innerH } = buildScales(maxY);
+  const { x, y } = buildScales(maxY);
 
   const xTicks = [2, 4, 6, 8, 10].filter((t) => t >= T_MIN_K && t <= T_MAX_K);
   const yTickCount = 4;

@@ -41,7 +41,6 @@ export default function ThermalConductivityLabMain() {
   const solenoidCurrentA = useThermalStore((s) => s.solenoidCurrentA);
   const deltaTK = useThermalStore((s) => s.deltaTK);
   const lambdaWmK = useThermalStore((s) => s.lambdaWmK);
-  const thermocoupleUV = useThermalStore((s) => s.thermocoupleUV);
   const thermometerOhm = useThermalStore((s) => s.thermometerOhm);
   const thermometerCurrentUA = useThermalStore((s) => s.thermometerCurrentUA);
   const voltmeterV727mV = useThermalStore((s) => s.voltmeterV727mV);
