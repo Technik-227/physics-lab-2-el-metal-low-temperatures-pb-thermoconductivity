@@ -6,7 +6,7 @@
 // shared table/bench geometry and a few material presets so both labs share
 // one visual language. Adjust the import path below if your project layout
 // differs.
-import {
+/*import {
   TABLE_TOP_Y as SHARED_TABLE_TOP_Y,
   MAT_FRAME_METAL,
   MAT_BRASS_FITTING,
@@ -27,7 +27,7 @@ export {
   MAT_INSTRUMENT_FACE,
   MAT_GOLD_LEAD,
   MAT_BASE_WOOD,
-};
+};*/
 
 // ── Physical / apparatus constants (mirrored from the Go backend — keep in
 //    sync with backend/physics.go if either side changes) ──────────────────
