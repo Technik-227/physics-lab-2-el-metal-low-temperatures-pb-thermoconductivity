@@ -49,16 +49,19 @@ export default function ThermalConductivityLabMain() {
   const elapsedTime = useThermalStore((s) => s.elapsedTime);
   const dataset = useThermalStore((s) => s.dataset);
 
+  const setTargetTemperatureK = useThermalStore((s) => s.setTargetTemperatureK);
+  const setGradientHeater = useThermalStore((s) => s.setGradientHeater);
+  const setBreakawayHeater = useThermalStore((s) => s.setBreakawayHeater);
+  const setSolenoidCurrentA = useThermalStore((s) => s.setSolenoidCurrentA);
   const recordPoint = useThermalStore((s) => s.recordPoint);
   const clearDataset = useThermalStore((s) => s.clearDataset);
-  const buildSetBaseTempPayload = useThermalStore((s) => s.buildSetBaseTempPayload);
   const buildStartSweepPayload = useThermalStore((s) => s.buildStartSweepPayload);
 
-  const handleSetBaseTemp = (t) => socket.setBaseTemp(buildSetBaseTempPayload(t).temperatureK);
-  const handleSetGradientHeater = (on, powerMW) => socket.setGradientHeater(on, powerMW);
-  const handleSetBreakawayHeater = (on, powerMW) => socket.setBreakawayHeater(on, powerMW);
-  const handleSetSolenoidCurrent = (a) => socket.setSolenoidCurrent(a);
-  const handleStartSweep = () => socket.startSweep(buildStartSweepPayload());
+  const handleStartSweep = () => {
+    const payload = buildStartSweepPayload();
+    socket.startSweep(payload);
+  };
+
   const handleStop = () => socket.stop();
   const handleReset = () => socket.resetBackend();
 
@@ -68,7 +71,6 @@ export default function ThermalConductivityLabMain() {
 
   return (
     <div style={S.app}>
-      {/* Header */}
       <header style={S.header} className="lab-header">
         <div style={S.accentBar} />
         <div style={{ flex: 1 }}>
@@ -78,66 +80,19 @@ export default function ThermalConductivityLabMain() {
           <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600, letterSpacing: "0.03em" }}>{L.appTitle}</h1>
         </div>
 
-        {/* Action Buttons */}
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            onClick={() => setTermsOpen(true)}
-            style={{
-              background: termsOpen ? T.input : "transparent",
-              border: `1px solid ${T.borderMid}`,
-              borderRadius: 6,
-              color: T.textMut,
-              fontSize: 12,
-              padding: "6px 10px",
-              cursor: "pointer",
-            }}
-          >
-            {L.btnTerms || "📋 Terms"}
+        <div style={{ display: "flex", alignItems: "stretch", border: `1px solid ${T.borderMid}`, borderRadius: 6, overflow: "hidden", fontFamily: T.mono }}>
+          <button onClick={() => setSettingsOpen(true)} style={{ background: settingsOpen ? T.input : "transparent", border: "none", borderRight: `1px solid ${T.borderMid}`, color: T.textMut, fontSize: 12, padding: "6px 12px", cursor: "pointer", whiteSpace: "nowrap" }}>
+            {L.btnSettings ? `⚙ ${L.btnSettings}` : "⚙ Settings"}
           </button>
-
-          <button
-            onClick={() => setAboutOpen(true)}
-            style={{
-              background: aboutOpen ? T.input : "transparent",
-              border: `1px solid ${T.borderMid}`,
-              borderRadius: 6,
-              color: T.textMut,
-              fontSize: 12,
-              padding: "6px 10px",
-              cursor: "pointer",
-            }}
-          >
-            {L.btnAbout || "About"}
+          <button onClick={() => setAboutOpen(true)} style={{ background: aboutOpen ? T.input : "transparent", border: "none", borderRight: `1px solid ${T.borderMid}`, color: T.textMut, fontSize: 12, padding: "6px 12px", cursor: "pointer", whiteSpace: "nowrap" }}>
+            {L.btnAbout || "About the Project"}
           </button>
-
-          <button
-            onClick={() => setSettingsOpen(true)}
-            style={{
-              background: settingsOpen ? T.input : "transparent",
-              border: `1px solid ${T.borderMid}`,
-              borderRadius: 6,
-              color: T.textMut,
-              fontSize: 12,
-              padding: "6px 10px",
-              cursor: "pointer",
-            }}
-          >
-            {L.btnSettings || "Settings"}
+          <button onClick={() => setTermsOpen(true)} style={{ background: termsOpen ? T.input : "transparent", border: "none", color: T.textMut, fontSize: 12, padding: "6px 12px", cursor: "pointer", whiteSpace: "nowrap" }}>
+            {L.btnTerms || "Terms of Service"}
           </button>
         </div>
 
-        <div
-          style={{
-            padding: "4px 10px",
-            borderRadius: 4,
-            background: isActive ? "rgba(72,214,138,0.15)" : T.input,
-            color: isActive ? T.green : T.textDim,
-            fontSize: 11,
-            fontWeight: 700,
-            textTransform: "uppercase",
-            letterSpacing: "0.08em",
-          }}
-        >
+        <div style={{ padding: "4px 10px", borderRadius: 4, background: isActive ? "rgba(72,214,138,0.15)" : T.input, color: isActive ? T.green : T.textDim, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>
           {statusLabel}
         </div>
       </header>
@@ -149,15 +104,15 @@ export default function ThermalConductivityLabMain() {
           connectionStatus={connectionStatus}
           temperatureK={temperatureK}
           targetTemperatureK={targetTemperatureK}
-          onSetBaseTemp={handleSetBaseTemp}
+          onSetBaseTemp={setTargetTemperatureK}
           gradientHeaterOn={gradientHeaterOn}
           gradientPowerMW={gradientPowerMW}
-          onSetGradientHeater={handleSetGradientHeater}
+          onSetGradientHeater={(on, pwr) => setGradientHeater(on, pwr)}
           breakawayHeaterOn={breakawayHeaterOn}
           breakawayPowerMW={breakawayPowerMW}
-          onSetBreakawayHeater={handleSetBreakawayHeater}
+          onSetBreakawayHeater={(on, pwr) => setBreakawayHeater(on, pwr)}
           solenoidCurrentA={solenoidCurrentA}
-          onSetSolenoidCurrent={handleSetSolenoidCurrent}
+          onSetSolenoidCurrent={setSolenoidCurrentA}
           fieldOe={fieldOe}
           criticalFieldOe={criticalFieldOe}
           isSuperconducting={isSuperconducting}
@@ -175,39 +130,12 @@ export default function ThermalConductivityLabMain() {
         <div style={S.canvas} className="lab-canvas">
           <Canvas shadows camera={{ position: [0.8, 1.1, 0.8], fov: 40 }} style={{ background: "#141820" }}>
             <Scene3D phase={phase} gradientHeaterOn={gradientHeaterOn} breakawayHeaterOn={breakawayHeaterOn} highlightedPart={null} />
-            <OrbitControls
-              target={[0, 0.9, 0]}
-              makeDefault
-              minPolarAngle={0.1}
-              maxPolarAngle={Math.PI / 2 + 0.1}
-              maxDistance={3}
-              minDistance={0.4}
-            />
+            <OrbitControls target={[0, 0.9, 0]} makeDefault minPolarAngle={0.1} maxPolarAngle={Math.PI / 2 + 0.1} maxDistance={3} minDistance={0.4} />
           </Canvas>
         </div>
 
-        <div
-          className="lab-info"
-          style={{
-            width: 380,
-            maxWidth: 380,
-            padding: "16px 14px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 14,
-            borderLeft: `1px solid ${T.border}`,
-            background: T.panel,
-            overflowY: "auto",
-          }}
-        >
-          <HardwareReadouts
-            L={L}
-            voltmeterV727mV={voltmeterV727mV}
-            voltmeterV734mV={voltmeterV734mV}
-            voltmeterV238uV={voltmeterV238uV}
-            thermometerCurrentUA={thermometerCurrentUA}
-            thermometerOhm={thermometerOhm}
-          />
+        <div className="lab-info" style={{ width: 380, maxWidth: 380, padding: "16px 14px", display: "flex", flexDirection: "column", gap: 14, borderLeft: `1px solid ${T.border}`, background: T.panel, overflowY: "auto" }}>
+          <HardwareReadouts L={L} voltmeterV727mV={voltmeterV727mV} voltmeterV734mV={voltmeterV734mV} voltmeterV238uV={voltmeterV238uV} thermometerCurrentUA={thermometerCurrentUA} thermometerOhm={thermometerOhm} />
           <LambdaChart L={L} dataset={dataset} />
           <ResultsPanel L={L} dataset={dataset} />
         </div>

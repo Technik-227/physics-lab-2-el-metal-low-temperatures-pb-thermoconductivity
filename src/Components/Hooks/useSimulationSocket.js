@@ -2,7 +2,7 @@ import { useRef, useCallback, useEffect } from "react";
 import { useThermalStore } from "../store";
 import { CMD, EVT } from "../constants";
 
-const DEFAULT_WS_URL = "ws://localhost:8080/ws";
+const DEFAULT_WS_URL = "ws://localhost:8080/ws/thermal";
 
 function resolveWsUrl() {
   if (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_THERMAL_WS_URL) {
@@ -24,6 +24,19 @@ export function useThermalSocket() {
   const manuallyClosedRef = useRef(false);
 
   const connect = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+
+    if (
+      wsRef.current &&
+      (wsRef.current.readyState === WebSocket.CONNECTING ||
+        wsRef.current.readyState === WebSocket.OPEN)
+    ) {
+      return;
+    }
+
     manuallyClosedRef.current = false;
     const url = resolveWsUrl();
     useThermalStore.getState().setConnectionStatus("connecting");
@@ -54,7 +67,6 @@ export function useThermalSocket() {
           store.addRecordedPoint(msg.data);
           break;
         case EVT.SWEEP_COMPLETE:
-          break;
         case EVT.PHASE_CHANGE:
           break;
         default:
@@ -65,6 +77,7 @@ export function useThermalSocket() {
     ws.onclose = () => {
       useThermalStore.getState().setConnectionStatus("closed");
       wsRef.current = null;
+
       if (manuallyClosedRef.current) return;
       if (attemptRef.current >= MAX_RECONNECT_ATTEMPTS) return;
 
@@ -77,30 +90,64 @@ export function useThermalSocket() {
     };
 
     ws.onerror = () => {
-      ws.close();
     };
   }, []);
 
-  const send = useCallback((type, data) => {
+  const send = useCallback((type, payload) => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-    ws.send(JSON.stringify({ type, data }));
+    ws.send(JSON.stringify({ type, payload }));
     return true;
   }, []);
 
-  const setBaseTemp = useCallback((temperatureK) => send(CMD.SET_BASE_TEMP, { temperatureK }), [send]);
+  const setBaseTemp = useCallback(
+    (temperatureK) => send(CMD.SET_BASE_TEMP, { temperatureK }),
+    [send]
+  );
 
-  const setGradientHeater = useCallback((on, powerMW) => send(CMD.SET_GRADIENT_HEATER, { on, powerMW }), [send]);
+  const setGradientHeater = useCallback(
+    (on, powerMW) => {
+      const currentState = useThermalStore.getState();
+      const finalOn = on !== undefined ? on : currentState.gradientHeaterOn;
+      const finalPower = powerMW !== undefined ? powerMW : currentState.gradientPowerMW;
+      return send(CMD.SET_GRADIENT_HEATER, { on: finalOn, powerMW: finalPower });
+    },
+    [send]
+  );
 
-  const setBreakawayHeater = useCallback((on, powerMW) => send(CMD.SET_BREAKAWAY_HEATER, { on, powerMW }), [send]);
+  const setBreakawayHeater = useCallback(
+    (on, powerMW) => {
+      const currentState = useThermalStore.getState();
+      const finalOn = on !== undefined ? on : currentState.breakawayHeaterOn;
+      const finalPower = powerMW !== undefined ? powerMW : currentState.breakawayPowerMW;
+      return send(CMD.SET_BREAKAWAY_HEATER, { on: finalOn, powerMW: finalPower });
+    },
+    [send]
+  );
 
-  const setSolenoidCurrent = useCallback((currentA) => send(CMD.SET_SOLENOID_CURRENT, { currentA }), [send]);
+  const setSolenoidCurrent = useCallback(
+    (currentA) => send(CMD.SET_SOLENOID_CURRENT, { currentA }),
+    [send]
+  );
 
-  const startSweep = useCallback((payload) => send(CMD.START_SWEEP, payload), [send]);
+  const startSweep = useCallback(
+    (payload) => send(CMD.START_SWEEP, payload),
+    [send]
+  );
 
   const stop = useCallback(() => send(CMD.STOP, {}), [send]);
-
   const resetBackend = useCallback(() => send(CMD.RESET, {}), [send]);
+
+  const safeClose = useCallback((ws) => {
+    if (!ws) return;
+    if (ws.readyState === WebSocket.CONNECTING) {
+      ws.onopen = () => {
+        ws.close();
+      };
+    } else if (ws.readyState === WebSocket.OPEN) {
+      ws.close();
+    }
+  }, []);
 
   const disconnect = useCallback(() => {
     manuallyClosedRef.current = true;
@@ -108,20 +155,22 @@ export function useThermalSocket() {
       clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
     }
-    wsRef.current?.close();
-  }, []);
+    safeClose(wsRef.current);
+    wsRef.current = null;
+  }, [safeClose]);
 
   useEffect(() => {
     connect();
     return () => {
       manuallyClosedRef.current = true;
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-      wsRef.current?.close();
+      safeClose(wsRef.current);
+      wsRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [connect, safeClose]);
 
   return {
+    send,
     setBaseTemp,
     setGradientHeater,
     setBreakawayHeater,

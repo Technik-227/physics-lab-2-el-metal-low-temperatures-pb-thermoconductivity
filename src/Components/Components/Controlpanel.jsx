@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { T, S, btnStyle } from "../styles";
 import { PHASE, T_MIN_K, T_MAX_K } from "../constants";
 
@@ -43,6 +43,15 @@ function Toggle({ on, onChange, activeColor = T.accent2 }) {
 }
 
 function HeaterControl({ label, on, onToggle, powerMW, onPowerChange, maxMW, unit = "mW", disabled = false }) {
+  const [localPower, setLocalPower] = useState(powerMW);
+  const [isDragging, setIsDragging] = useState(false);
+
+  useEffect(() => {
+    if (!isDragging) {
+      setLocalPower(powerMW);
+    }
+  }, [powerMW, isDragging]);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, opacity: disabled ? 0.5 : 1 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -55,13 +64,21 @@ function HeaterControl({ label, on, onToggle, powerMW, onPowerChange, maxMW, uni
           min={0}
           max={maxMW}
           step={maxMW / 100}
-          value={powerMW}
+          value={localPower}
           disabled={!on || disabled}
-          onChange={(e) => onPowerChange(parseFloat(e.target.value))}
+          onMouseDown={() => setIsDragging(true)}
+          onTouchStart={() => setIsDragging(true)}
+          onChange={(e) => {
+            const val = parseFloat(e.target.value) || 0;
+            setLocalPower(val);
+            onPowerChange(val);
+          }}
+          onMouseUp={() => setIsDragging(false)}
+          onTouchEnd={() => setIsDragging(false)}
           style={{ flex: 1 }}
         />
         <span style={{ fontFamily: T.mono, fontSize: 12, color: T.textMut, width: 56, textAlign: "right" }}>
-          {powerMW.toFixed(1)} {unit}
+          {localPower.toFixed(1)} {unit}
         </span>
       </div>
     </div>
@@ -110,6 +127,22 @@ export function ControlPanel({
 }) {
   const isSweeping = phase === PHASE.SWEEPING;
 
+  // Local drag tracking for cryostat temperature
+  const [localTargetTemp, setLocalTargetTemp] = useState(targetTemperatureK);
+  const [isDraggingTemp, setIsDraggingTemp] = useState(false);
+
+  // Local drag tracking for solenoid current
+  const [localSolenoidCurrent, setLocalSolenoidCurrent] = useState(solenoidCurrentA);
+  const [isDraggingCurrent, setIsDraggingCurrent] = useState(false);
+
+  useEffect(() => {
+    if (!isDraggingTemp) setLocalTargetTemp(targetTemperatureK);
+  }, [targetTemperatureK, isDraggingTemp]);
+
+  useEffect(() => {
+    if (!isDraggingCurrent) setLocalSolenoidCurrent(solenoidCurrentA);
+  }, [solenoidCurrentA, isDraggingCurrent]);
+
   return (
     <aside style={S.sidebar} className="lab-sidebar">
       {/* Connection badge */}
@@ -132,15 +165,23 @@ export function ControlPanel({
       {/* ── Cryostat / target temperature ── */}
       <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={S.secTitle}>{L.secCryostat}</div>
-        <ParamRow label={`${L.labelBaseTemp} — ${targetTemperatureK.toFixed(2)} K`}>
+        <ParamRow label={`${L.labelBaseTemp} — ${localTargetTemp.toFixed(2)} K`}>
           <input
             type="range"
             min={T_MIN_K}
             max={T_MAX_K}
             step={0.1}
-            value={targetTemperatureK}
+            value={localTargetTemp}
             disabled={isSweeping}
-            onChange={(e) => onSetBaseTemp(parseFloat(e.target.value))}
+            onMouseDown={() => setIsDraggingTemp(true)}
+            onTouchStart={() => setIsDraggingTemp(true)}
+            onChange={(e) => {
+              const val = parseFloat(e.target.value) || T_MIN_K;
+              setLocalTargetTemp(val);
+              onSetBaseTemp(val);
+            }}
+            onMouseUp={() => setIsDraggingTemp(false)}
+            onTouchEnd={() => setIsDraggingTemp(false)}
           />
         </ParamRow>
       </div>
@@ -170,14 +211,23 @@ export function ControlPanel({
       {/* ── Applied field ── */}
       <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={S.secTitle}>{L.secField}</div>
-        <ParamRow label={`${L.labelSolenoidCurrent} — ${solenoidCurrentA.toFixed(2)} A`}>
+        <ParamRow label={`${L.labelSolenoidCurrent} — ${localSolenoidCurrent.toFixed(2)} A`}>
           <input
             type="range"
             min={0}
             max={1}
             step={0.01}
-            value={solenoidCurrentA}
-            onChange={(e) => onSetSolenoidCurrent(parseFloat(e.target.value))}
+            value={localSolenoidCurrent}
+            disabled={isSweeping}
+            onMouseDown={() => setIsDraggingCurrent(true)}
+            onTouchStart={() => setIsDraggingCurrent(true)}
+            onChange={(e) => {
+              const val = parseFloat(e.target.value) || 0;
+              setLocalSolenoidCurrent(val);
+              onSetSolenoidCurrent(val);
+            }}
+            onMouseUp={() => setIsDraggingCurrent(false)}
+            onTouchEnd={() => setIsDraggingCurrent(false)}
           />
         </ParamRow>
       </div>
@@ -226,7 +276,6 @@ export function ControlPanel({
         </button>
       </div>
 
-      {/* ── Measurements table lives in ResultsPanel, rendered by the parent ── */}
       {dataset.length > 0 && (
         <button onClick={onClearDataset} style={{ ...btnStyle("secondary"), fontSize: 12 }}>
           {L.btnClear}

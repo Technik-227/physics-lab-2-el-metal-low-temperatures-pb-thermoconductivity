@@ -39,18 +39,33 @@ export const useThermalStore = create((set, get) => ({
   connectionStatus: "closed",
   reconnectInfo: { attempt: 0, max: 0 },
 
+  // Client-side local parameter state modifiers
+  setTargetTemperatureK: (targetTemperatureK) => set({ targetTemperatureK }),
+  setGradientHeater: (on, powerMW) =>
+    set((s) => ({
+      gradientHeaterOn: on !== undefined ? on : s.gradientHeaterOn,
+      gradientPowerMW: powerMW !== undefined ? powerMW : s.gradientPowerMW,
+    })),
+  setBreakawayHeater: (on, powerMW) =>
+    set((s) => ({
+      breakawayHeaterOn: on !== undefined ? on : s.breakawayHeaterOn,
+      breakawayPowerMW: powerMW !== undefined ? powerMW : s.breakawayPowerMW,
+    })),
+  setSolenoidCurrentA: (solenoidCurrentA) => set({ solenoidCurrentA }),
+
   applyServerFrame: (frame) =>
     set((s) => ({
       temperatureK: frame.temperatureK,
-      targetTemperatureK: frame.targetTemperatureK,
+      // Retain user setting locally if server returns idle frames
+      targetTemperatureK: s.phase === PHASE.IDLE ? s.targetTemperatureK : frame.targetTemperatureK,
       fieldOe: frame.fieldOe,
       criticalFieldOe: frame.criticalFieldOe,
       isSuperconducting: frame.isSuperconducting,
-      gradientHeaterOn: frame.gradientHeaterOn,
-      gradientPowerMW: frame.gradientPowerMW,
-      breakawayHeaterOn: frame.breakawayHeaterOn,
-      breakawayPowerMW: frame.breakawayPowerMW,
-      solenoidCurrentA: frame.solenoidCurrentA,
+      gradientHeaterOn: s.phase === PHASE.IDLE ? s.gradientHeaterOn : frame.gradientHeaterOn,
+      gradientPowerMW: s.phase === PHASE.IDLE ? s.gradientPowerMW : frame.gradientPowerMW,
+      breakawayHeaterOn: s.phase === PHASE.IDLE ? s.breakawayHeaterOn : frame.breakawayHeaterOn,
+      breakawayPowerMW: s.phase === PHASE.IDLE ? s.breakawayPowerMW : frame.breakawayPowerMW,
+      solenoidCurrentA: s.phase === PHASE.IDLE ? s.solenoidCurrentA : frame.solenoidCurrentA,
       deltaTK: frame.deltaTK,
       lambdaWmK: frame.lambdaWmK,
       thermocoupleUV: frame.thermocoupleUV,
@@ -91,14 +106,19 @@ export const useThermalStore = create((set, get) => ({
 
   reset: () => set({ ...RESET_TELEMETRY, dataset: [], liveHistory: [] }),
 
-  buildSetBaseTempPayload: (temperatureK) => ({ temperatureK }),
-  buildSetGradientHeaterPayload: (on, powerMW) => ({ on, powerMW: powerMW ?? get().gradientPowerMW }),
-  buildSetBreakawayHeaterPayload: (on, powerMW) => ({ on, powerMW: powerMW ?? get().breakawayPowerMW }),
-  buildSetSolenoidCurrentPayload: (currentA) => ({ currentA }),
-  buildStartSweepPayload: () => ({
-    fromK: T_MIN_K,
-    toK: T_MAX_K,
-    stepK: DEFAULT_SWEEP_STEP_K,
-    dwellS: DEFAULT_SWEEP_DWELL_S,
-  }),
+  buildStartSweepPayload: () => {
+    const s = get();
+    return {
+      fromK: T_MIN_K,
+      toK: T_MAX_K,
+      stepK: DEFAULT_SWEEP_STEP_K,
+      dwellS: DEFAULT_SWEEP_DWELL_S,
+      targetTemperatureK: s.targetTemperatureK,
+      gradientHeaterOn: s.gradientHeaterOn,
+      gradientPowerMW: s.gradientPowerMW,
+      breakawayHeaterOn: s.breakawayHeaterOn,
+      breakawayPowerMW: s.breakawayPowerMW,
+      solenoidCurrentA: s.solenoidCurrentA,
+    };
+  },
 }));
