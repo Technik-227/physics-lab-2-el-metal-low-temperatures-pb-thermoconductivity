@@ -18,7 +18,7 @@ import { PHASE } from "./constants";
 import { TRANSLATIONS } from "./translations";
 
 export default function ThermalConductivityLabMain() {
-  const socket = useThermalSocket();
+  useThermalSocket();
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -46,7 +46,7 @@ export default function ThermalConductivityLabMain() {
   const voltmeterV727mV = useThermalStore((s) => s.voltmeterV727mV);
   const voltmeterV734mV = useThermalStore((s) => s.voltmeterV734mV);
   const voltmeterV238uV = useThermalStore((s) => s.voltmeterV238uV);
-  const elapsedTime = useThermalStore((s) => s.elapsedTime);
+  const sweepProgress = useThermalStore((s) => s.sweepProgress);
   const dataset = useThermalStore((s) => s.dataset);
 
   const setTargetTemperatureK = useThermalStore((s) => s.setTargetTemperatureK);
@@ -55,15 +55,11 @@ export default function ThermalConductivityLabMain() {
   const setSolenoidCurrentA = useThermalStore((s) => s.setSolenoidCurrentA);
   const recordPoint = useThermalStore((s) => s.recordPoint);
   const clearDataset = useThermalStore((s) => s.clearDataset);
-  const buildStartSweepPayload = useThermalStore((s) => s.buildStartSweepPayload);
-
-  const handleStartSweep = () => {
-    const payload = buildStartSweepPayload();
-    socket.startSweep(payload);
-  };
-
-  const handleStop = () => socket.stop();
-  const handleReset = () => socket.resetBackend();
+  const startSweep = useThermalStore((s) => s.startSweep);
+  const stopSweep = useThermalStore((s) => s.stopSweep);
+  const resetRun = useThermalStore((s) => s.resetRun);
+  const beginParamDrag = useThermalStore((s) => s.beginParamDrag);
+  const endParamDrag = useThermalStore((s) => s.endParamDrag);
 
   const statusLabel =
     phase === PHASE.SWEEPING ? L.statusSweeping : phase === PHASE.MANUAL ? L.statusManual : L.statusIdle;
@@ -107,10 +103,10 @@ export default function ThermalConductivityLabMain() {
           onSetBaseTemp={setTargetTemperatureK}
           gradientHeaterOn={gradientHeaterOn}
           gradientPowerMW={gradientPowerMW}
-          onSetGradientHeater={(on, pwr) => setGradientHeater(on, pwr)}
+          onSetGradientHeater={setGradientHeater}
           breakawayHeaterOn={breakawayHeaterOn}
           breakawayPowerMW={breakawayPowerMW}
-          onSetBreakawayHeater={(on, pwr) => setBreakawayHeater(on, pwr)}
+          onSetBreakawayHeater={setBreakawayHeater}
           solenoidCurrentA={solenoidCurrentA}
           onSetSolenoidCurrent={setSolenoidCurrentA}
           fieldOe={fieldOe}
@@ -118,13 +114,15 @@ export default function ThermalConductivityLabMain() {
           isSuperconducting={isSuperconducting}
           deltaTK={deltaTK}
           lambdaWmK={lambdaWmK}
-          elapsedTime={elapsedTime}
+          sweepProgress={sweepProgress}
           dataset={dataset}
-          onStartSweep={handleStartSweep}
-          onStop={handleStop}
-          onReset={handleReset}
+          onStartSweep={startSweep}
+          onStop={stopSweep}
+          onReset={resetRun}
           onRecordPoint={recordPoint}
           onClearDataset={clearDataset}
+          onBeginDrag={beginParamDrag}
+          onEndDrag={endParamDrag}
         />
 
         <div style={S.canvas} className="lab-canvas">
