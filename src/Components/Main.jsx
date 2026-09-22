@@ -1,8 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 
-import { useThermalStore } from "./store";
+import { useThermalStore, selectInstrumentHistory } from "./store";
 import { useThermalSocket } from "./Hooks/useSimulationSocket";
 import { Scene3D } from "./Scene3D";
 import { ControlPanel } from "../Components/Components/Controlpanel";
@@ -48,6 +48,7 @@ export default function ThermalConductivityLabMain() {
   const voltmeterV238uV = useThermalStore((s) => s.voltmeterV238uV);
   const sweepProgress = useThermalStore((s) => s.sweepProgress);
   const dataset = useThermalStore((s) => s.dataset);
+  const liveHistory = useThermalStore((s) => s.liveHistory);
 
   const setTargetTemperatureK = useThermalStore((s) => s.setTargetTemperatureK);
   const setGradientHeater = useThermalStore((s) => s.setGradientHeater);
@@ -64,6 +65,20 @@ export default function ThermalConductivityLabMain() {
   const statusLabel =
     phase === PHASE.SWEEPING ? L.statusSweeping : phase === PHASE.MANUAL ? L.statusManual : L.statusIdle;
   const isActive = phase !== PHASE.IDLE;
+
+  const instrumentHistories = useMemo(
+    () => selectInstrumentHistory({ liveHistory }),
+    [liveHistory],
+  );
+
+  const instrumentReadouts = useMemo(
+    () => ({
+      v727: { value: voltmeterV727mV, unit: "mV", history: instrumentHistories.v727 },
+      v734: { value: voltmeterV734mV, unit: "mV", history: instrumentHistories.v734 },
+      v238: { value: voltmeterV238uV, unit: "µV", history: instrumentHistories.v238 },
+    }),
+    [voltmeterV727mV, voltmeterV734mV, voltmeterV238uV, instrumentHistories],
+  );
 
   return (
     <div style={S.app}>
@@ -127,13 +142,28 @@ export default function ThermalConductivityLabMain() {
 
         <div style={S.canvas} className="lab-canvas">
           <Canvas shadows camera={{ position: [0.8, 1.1, 0.8], fov: 40 }} style={{ background: "#141820" }}>
-            <Scene3D phase={phase} gradientHeaterOn={gradientHeaterOn} breakawayHeaterOn={breakawayHeaterOn} highlightedPart={null} />
+            <Scene3D
+              phase={phase}
+              gradientHeaterOn={gradientHeaterOn}
+              breakawayHeaterOn={breakawayHeaterOn}
+              highlightedPart={null}
+              solenoidCurrentA={solenoidCurrentA}
+              readouts={instrumentReadouts}
+            />
             <OrbitControls target={[0, 0.9, 0]} makeDefault minPolarAngle={0.1} maxPolarAngle={Math.PI / 2 + 0.1} maxDistance={3} minDistance={0.4} />
           </Canvas>
         </div>
 
         <div className="lab-info" style={{ width: 380, maxWidth: 380, padding: "16px 14px", display: "flex", flexDirection: "column", gap: 14, borderLeft: `1px solid ${T.border}`, background: T.panel, overflowY: "auto" }}>
-          <HardwareReadouts L={L} voltmeterV727mV={voltmeterV727mV} voltmeterV734mV={voltmeterV734mV} voltmeterV238uV={voltmeterV238uV} thermometerCurrentUA={thermometerCurrentUA} thermometerOhm={thermometerOhm} />
+          <HardwareReadouts
+            L={L}
+            voltmeterV727mV={voltmeterV727mV}
+            voltmeterV734mV={voltmeterV734mV}
+            voltmeterV238uV={voltmeterV238uV}
+            thermometerCurrentUA={thermometerCurrentUA}
+            thermometerOhm={thermometerOhm}
+            histories={instrumentHistories}
+          />
           <LambdaChart L={L} dataset={dataset} />
           <ResultsPanel L={L} dataset={dataset} />
         </div>

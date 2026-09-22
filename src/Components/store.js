@@ -330,6 +330,16 @@ export const useThermalStore = create((set, get) => ({
   },
 }));
 
+export function selectInstrumentHistory(state, count = 48) {
+  const recent = state.liveHistory.slice(-count);
+  const pluck = (key) => recent.map((f) => num(f[key], 0));
+  return {
+    v727: pluck("voltmeterV727mV"),
+    v734: pluck("voltmeterV734mV"),
+    v238: pluck("voltmeterV238uV"),
+  };
+}
+
 export const __transport = {
   pending: () => outbox.length,
   isHeld,

@@ -3,7 +3,14 @@ import { Environment, ContactShadows } from "@react-three/drei";
 import { ThermalConductivityApparatus } from "./components3D";
 import { TABLE_TOP_Y, PHASE } from "./constants";
 
-export function Scene3D({ phase = PHASE.IDLE, gradientHeaterOn = false, breakawayHeaterOn = false, highlightedPart = null }) {
+export function Scene3D({
+  phase = PHASE.IDLE,
+  gradientHeaterOn = false,
+  breakawayHeaterOn = false,
+  highlightedPart = null,
+  solenoidCurrentA = 0,
+  readouts = {},
+}) {
   return (
     <>
       {/* ── Lighting ── */}
@@ -26,12 +33,14 @@ export function Scene3D({ phase = PHASE.IDLE, gradientHeaterOn = false, breakawa
       <ContactShadows position={[0, TABLE_TOP_Y - 0.6, 0]} opacity={0.4} scale={4} blur={2} far={2} />
       <Environment preset="warehouse" />
 
-      {/* ── Cryostat + N2 screen + sample block + heaters + instrumentation ── */}
+      {/* ── Cryostat + neck solenoid + N2 screen + sample block + heaters + instrumentation ── */}
       <ThermalConductivityApparatus
         phase={phase}
         gradientHeaterOn={gradientHeaterOn}
         breakawayHeaterOn={breakawayHeaterOn}
         highlightedPart={highlightedPart}
+        solenoidCurrentA={solenoidCurrentA}
+        readouts={readouts}
       />
     </>
   );

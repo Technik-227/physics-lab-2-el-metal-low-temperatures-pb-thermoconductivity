@@ -204,6 +204,8 @@ export function ControlPanel({
     onEndDrag,
   );
 
+  const solenoidEnergized = solenoidCurrentA > 0;
+
   return (
     <aside style={S.sidebar} className="lab-sidebar">
       <div
@@ -268,7 +270,25 @@ export function ControlPanel({
 
       {/* ── Applied field ── */}
       <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={S.secTitle}>{L.secField}</div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={S.secTitle}>{L.secField}</div>
+          {solenoidEnergized && (
+            <span
+              style={{
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+                color: T.accent,
+                background: "rgba(74,158,255,0.15)",
+                padding: "2px 7px",
+                borderRadius: 4,
+              }}
+            >
+              {L.solenoidEnergized || "Coil energized"}
+            </span>
+          )}
+        </div>
         <ParamRow label={`${L.labelSolenoidCurrent} — ${localSolenoidCurrent.toFixed(2)} A`}>
           {/* Deliberately live during a sweep: the field is an independent
               axis of the measurement, and the server now applies it on the

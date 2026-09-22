@@ -1,5 +1,6 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useRef } from "react";
 import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
 import {
   PHASE,
   CRYOSTAT_BASE_Y,
@@ -12,6 +13,15 @@ import {
   NECK_RADIUS,
   NECK_HEIGHT,
   NECK_TOP_Y,
+  FEEDTHROUGH_TUBE_RADIUS,
+  FEEDTHROUGH_TUBE_HEIGHT,
+  FEEDTHROUGH_TUBE_TOP_Y,
+  SOLENOID_RADIUS,
+  SOLENOID_WIRE_RADIUS,
+  SOLENOID_TURNS,
+  SOLENOID_HEIGHT,
+  SOLENOID_CENTER_Y,
+  MAX_SOLENOID_CURRENT_A,
   BLOCK_WIDTH,
   BLOCK_HEIGHT,
   BLOCK_DEPTH,
@@ -45,6 +55,8 @@ import {
   MAT_HEATER_COIL_ACTIVE,
   MAT_THERMOCOUPLE_WIRE,
   MAT_THERMOMETER_BODY,
+  MAT_SOLENOID_COIL,
+  MAT_SOLENOID_COIL_ACTIVE,
 } from "./constants";
 
 function hlt(baseMat, active) {
@@ -79,7 +91,7 @@ function HollowRing({ position, height = 0.01, innerRadius, outerRadius, materia
   );
 }
 
-function RoutedWire({ points, color = "#e8c25a", radius = 0.0018 }) {
+function RoutedWire({ points, color = "#e8c25a", radius = 0.0018, renderOrder }) {
   const geometry = useMemo(() => {
     const vectors = points.map((p) => new THREE.Vector3(...p));
     const path = new THREE.CurvePath();
@@ -90,7 +102,7 @@ function RoutedWire({ points, color = "#e8c25a", radius = 0.0018 }) {
   }, [points, radius]);
 
   return (
-    <mesh geometry={geometry} castShadow>
+    <mesh geometry={geometry} castShadow renderOrder={renderOrder}>
       <meshStandardMaterial color={color} roughness={0.4} metalness={0.3} />
     </mesh>
   );
@@ -123,12 +135,41 @@ function LabBench() {
   );
 }
 
-export function ThermalCryostat({ highlighted = false }) {
+function SolenoidCoil({ position, active = 0, highlighted = false }) {
+  const geometry = useMemo(() => {
+    const segmentsPerTurn = 14;
+    const totalSegments = SOLENOID_TURNS * segmentsPerTurn;
+    const points = [];
+    for (let i = 0; i <= totalSegments; i++) {
+      const t = i / totalSegments;
+      const angle = t * SOLENOID_TURNS * Math.PI * 2;
+      const y = -SOLENOID_HEIGHT / 2 + t * SOLENOID_HEIGHT;
+      points.push(new THREE.Vector3(Math.cos(angle) * SOLENOID_RADIUS, y, Math.sin(angle) * SOLENOID_RADIUS));
+    }
+    const curve = new THREE.CatmullRomCurve3(points);
+    return new THREE.TubeGeometry(curve, totalSegments, SOLENOID_WIRE_RADIUS, 6, false);
+  }, []);
+
+  const mat = highlighted
+    ? hlt(MAT_SOLENOID_COIL, true)
+    : active > 0
+    ? { ...MAT_SOLENOID_COIL_ACTIVE, emissiveIntensity: 0.22 + active * 0.5 }
+    : MAT_SOLENOID_COIL;
+
+  return (
+    <mesh geometry={geometry} position={position} castShadow receiveShadow renderOrder={RENDER_ORDER.NECK_SOLENOID}>
+      <meshStandardMaterial {...mat} />
+    </mesh>
+  );
+}
+
+export function ThermalCryostat({ highlighted = false, solenoidCurrentA = 0 }) {
   const jacketMat = hlt(MAT_FROSTED_STEEL, highlighted);
+  const solenoidActive = Math.min(1, Math.max(0, solenoidCurrentA / MAX_SOLENOID_CURRENT_A));
 
   return (
     <group>
-      {/* Outer vacuum jacket (stainless) */}
+      {/* Outer vacuum jacket (stainless steel) */}
       <mesh position={[0, CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT / 2, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[OUTER_JACKET_RADIUS, OUTER_JACKET_RADIUS, CRYOSTAT_HEIGHT, 48, 1, true]} />
         <meshStandardMaterial {...jacketMat} side={THREE.DoubleSide} />
@@ -141,10 +182,30 @@ export function ThermalCryostat({ highlighted = false }) {
         <cylinderGeometry args={[NECK_RADIUS + 0.012, OUTER_JACKET_RADIUS, 0.05, 48]} />
         <meshStandardMaterial {...jacketMat} />
       </mesh>
-      <mesh position={[0, CRYOSTAT_TOP_Y + NECK_HEIGHT / 2, 0]} castShadow>
+
+      {/* Cryostat Neck Cylinder */}
+      <mesh position={[0, CRYOSTAT_TOP_Y + NECK_HEIGHT / 2, 0]} castShadow renderOrder={RENDER_ORDER.NECK_JACKET}>
         <cylinderGeometry args={[NECK_RADIUS, NECK_RADIUS, NECK_HEIGHT, 32, 1, true]} />
         <meshStandardMaterial {...jacketMat} side={THREE.DoubleSide} />
       </mesh>
+
+      {/* Single Prominent Central Gold Vacuum Feedthrough Tube */}
+      <mesh position={[0, CRYOSTAT_TOP_Y + FEEDTHROUGH_TUBE_HEIGHT / 2, 0]} castShadow receiveShadow>
+        <cylinderGeometry
+          args={[FEEDTHROUGH_TUBE_RADIUS, FEEDTHROUGH_TUBE_RADIUS, FEEDTHROUGH_TUBE_HEIGHT, 32]}
+        />
+        <meshStandardMaterial {...MAT_BRASS_FITTING} />
+      </mesh>
+
+      {/* Feedthrough Gold Collar Top Ring */}
+      <mesh position={[0, FEEDTHROUGH_TUBE_TOP_Y, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[FEEDTHROUGH_TUBE_RADIUS * 1.5, FEEDTHROUGH_TUBE_RADIUS * 1.5, 0.008, 32]} />
+        <meshStandardMaterial {...MAT_GOLD_LEAD} />
+      </mesh>
+
+      {/* Superconducting solenoid, wound inside the neck bore */}
+      <SolenoidCoil position={[0, SOLENOID_CENTER_Y, 0]} active={solenoidActive} highlighted={highlighted} />
+
       <HollowRing
         position={[0, NECK_TOP_Y, 0]}
         height={0.012}
@@ -153,7 +214,7 @@ export function ThermalCryostat({ highlighted = false }) {
         material={MAT_BRASS_FITTING}
       />
 
-      {/* Vacuum gap glass (mostly transparent, just enough to suggest the void) */}
+      {/* Vacuum gap glass layer */}
       <mesh position={[0, CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT / 2, 0]} renderOrder={RENDER_ORDER.VACUUM_JACKET}>
         <cylinderGeometry
           args={[OUTER_JACKET_RADIUS - OUTER_JACKET_WALL, OUTER_JACKET_RADIUS - OUTER_JACKET_WALL, CRYOSTAT_HEIGHT - 0.01, 40, 1, true]}
@@ -161,11 +222,7 @@ export function ThermalCryostat({ highlighted = false }) {
         <meshPhysicalMaterial {...MAT_VACUUM_JACKET} side={THREE.DoubleSide} />
       </mesh>
 
-      {/* 80K nitrogen radiation screen — polished aluminum cylinder floating
-          in the vacuum space (not visible from outside the opaque jacket in
-          normal operation — matches how the SdH lab's own dewar wall hides
-          its interior too — but modeled for correctness / future cutaway
-          camera modes). */}
+      {/* Nitrogen radiation screen */}
       <mesh position={[0, CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT * 0.52, 0]} renderOrder={RENDER_ORDER.N2_SCREEN} castShadow receiveShadow>
         <cylinderGeometry
           args={[N2_SCREEN_RADIUS, N2_SCREEN_RADIUS, CRYOSTAT_HEIGHT * 0.72, 40, 1, true, 0, Math.PI * 1.5]}
@@ -208,12 +265,14 @@ function HeaterCoil({ position, radius = HEATER_RADIUS, active = false, highligh
 function SemiconductorThermometer({ position, highlighted = false }) {
   return (
     <group position={position}>
-      <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <cylinderGeometry args={[0.0035, 0.0035, 0.014, 16]} />
+      {/* Thermometer body attached to the copper block */}
+      <mesh rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.004, 0.004, 0.016, 16]} />
         <meshStandardMaterial {...hlt(MAT_THERMOMETER_BODY, highlighted)} />
       </mesh>
-      <mesh position={[0, 0, 0.009]}>
-        <sphereGeometry args={[0.0022, 10, 10]} />
+      {/* Terminal gold connector node */}
+      <mesh position={[0.008, 0, 0]}>
+        <sphereGeometry args={[0.002, 12, 12]} />
         <meshStandardMaterial {...MAT_GOLD_LEAD} />
       </mesh>
     </group>
@@ -225,31 +284,39 @@ function useSampleWirePoints() {
     const upperTapY = SAMPLE_CENTER_Y + TAP_GAP_M / 2;
     const lowerTapY = SAMPLE_CENTER_Y - TAP_GAP_M / 2;
 
+    const tubeExit = [0, FEEDTHROUGH_TUBE_TOP_Y, 0];
+
     return {
       upperTapY,
       lowerTapY,
-      currentLeadTopPts: [
+
+      heaterLeadTopPts: [
         [0, GRADIENT_HEATER_Y + 0.01, 0],
-        [0, NECK_TOP_Y - 0.02, 0],
+        [0, FEEDTHROUGH_TUBE_TOP_Y, 0],
       ],
-      currentLeadBottomPts: [
+      heaterLeadBottomPts: [
         [0, BREAKAWAY_HEATER_Y - 0.01, 0],
         [0, CRYOSTAT_BASE_Y - 0.02, 0],
       ],
+
       thermocoupleUpperPts: [
         [SAMPLE_RADIUS, upperTapY, 0],
-        [SAMPLE_RADIUS + 0.014, upperTapY, 0],
-        [SAMPLE_RADIUS + 0.014, NECK_TOP_Y - 0.03, 0],
+        [SAMPLE_RADIUS + 0.01, upperTapY, 0],
+        [0, upperTapY + 0.03, 0],
+        tubeExit,
       ],
       thermocoupleLowerPts: [
         [SAMPLE_RADIUS, lowerTapY, 0],
-        [SAMPLE_RADIUS + 0.014, lowerTapY, 0],
-        [SAMPLE_RADIUS + 0.014, NECK_TOP_Y - 0.03, 0],
+        [SAMPLE_RADIUS + 0.01, lowerTapY, 0],
+        [0, lowerTapY + 0.03, 0],
+        tubeExit,
       ],
+
       thermometerLeadPts: [
-        [0, SAMPLE_CENTER_Y, SAMPLE_RADIUS + 0.006],
-        [0.016, SAMPLE_CENTER_Y, SAMPLE_RADIUS + 0.006],
-        [0.016, NECK_TOP_Y - 0.03, 0],
+        [BLOCK_WIDTH / 2 + 0.008, SAMPLE_CENTER_Y, 0],
+        [BLOCK_WIDTH / 2 + 0.012, SAMPLE_CENTER_Y + 0.02, 0],
+        [0, SAMPLE_CENTER_Y + 0.05, 0],
+        tubeExit,
       ],
     };
   }, []);
@@ -257,8 +324,15 @@ function useSampleWirePoints() {
 
 export function SampleAssembly({ gradientHeaterOn = false, breakawayHeaterOn = false, highlighted = null }) {
   const is = (name) => highlighted === name;
-  const { upperTapY, lowerTapY, currentLeadTopPts, currentLeadBottomPts, thermocoupleUpperPts, thermocoupleLowerPts, thermometerLeadPts } =
-    useSampleWirePoints();
+  const {
+    upperTapY,
+    lowerTapY,
+    heaterLeadTopPts,
+    heaterLeadBottomPts,
+    thermocoupleUpperPts,
+    thermocoupleLowerPts,
+    thermometerLeadPts,
+  } = useSampleWirePoints();
 
   return (
     <group>
@@ -268,18 +342,18 @@ export function SampleAssembly({ gradientHeaterOn = false, breakawayHeaterOn = f
         <meshStandardMaterial {...hlt(MAT_COPPER_BLOCK, is("CopperBlock"))} />
       </mesh>
 
-      {/* Lead sample rod, 4.35mm diameter, running through the block */}
+      {/* Lead sample rod (4.35mm diameter) */}
       <mesh position={[0, SAMPLE_CENTER_Y, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[SAMPLE_RADIUS, SAMPLE_RADIUS, SAMPLE_LENGTH, 24]} />
         <meshStandardMaterial {...hlt(MAT_LEAD_SAMPLE, is("Sample"))} />
       </mesh>
 
-      {/* Gradient heater (top) */}
+      {/* Gradient heater (1) at top */}
       <HeaterCoil position={[0, GRADIENT_HEATER_Y, 0]} active={gradientHeaterOn} highlighted={is("GradientHeater")} />
-      {/* Breakaway heater (bottom) */}
+      {/* Breakaway heater (9) at bottom */}
       <HeaterCoil position={[0, BREAKAWAY_HEATER_Y, 0]} active={breakawayHeaterOn} highlighted={is("BreakawayHeater")} />
 
-      {/* Differential thermocouple taps, 50mm apart along the rod */}
+      {/* Differential thermocouple (14) taps, l = 50 mm apart along specimen */}
       {[upperTapY, lowerTapY].map((y, i) => (
         <mesh key={i} position={[0, y, 0]} rotation={[0, 0, Math.PI / 2]}>
           <torusGeometry args={[SAMPLE_RADIUS + 0.0006, 0.0009, 8, 20]} />
@@ -289,20 +363,110 @@ export function SampleAssembly({ gradientHeaterOn = false, breakawayHeaterOn = f
       <RoutedWire points={thermocoupleUpperPts} color="#e8c25a" radius={0.0012} />
       <RoutedWire points={thermocoupleLowerPts} color="#e8c25a" radius={0.0012} />
 
-      {/* Semiconductor resistance thermometer, mounted mid-block */}
-      <SemiconductorThermometer position={[0, SAMPLE_CENTER_Y, SAMPLE_RADIUS + 0.006]} highlighted={is("Thermometer")} />
+      {/* Semiconductor Resistance Thermometer (12), mounted directly on copper block */}
+      <SemiconductorThermometer
+        position={[BLOCK_WIDTH / 2 + 0.004, SAMPLE_CENTER_Y, 0]}
+        highlighted={is("Thermometer")}
+      />
       <RoutedWire points={thermometerLeadPts} color="#9aa4b2" radius={0.001} />
 
-      {/* Current + heater leads up to the neck */}
-      <RoutedWire points={currentLeadTopPts} color="#e8c25a" radius={0.0012} />
-      <RoutedWire points={currentLeadBottomPts} color="#e8c25a" radius={0.0012} />
+      {/* Central routing for heaters */}
+      <RoutedWire points={heaterLeadTopPts} color="#e8c25a" radius={0.0012} renderOrder={RENDER_ORDER.NECK_WIRES} />
+      <RoutedWire points={heaterLeadBottomPts} color="#e8c25a" radius={0.0012} />
     </group>
   );
 }
 
-function InstrumentBox({ position, rotationY = 0, width = 0.14, height = 0.09, depth = INSTR_DEPTH, label, readoutColor = "#0284c7", highlighted = false }) {
+function useCanvasTexture(width = 256, height = 160) {
+  const canvasRef = useRef(null);
+  const textureRef = useRef(null);
+  if (!canvasRef.current) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvasRef.current = canvas;
+  }
+  if (!textureRef.current) {
+    textureRef.current = new THREE.CanvasTexture(canvasRef.current);
+  }
+  return { canvas: canvasRef.current, texture: textureRef.current };
+}
+
+function InstrumentScreen({ width, height, value, unit, label, history = [], accentColor = "#0284c7" }) {
+  const { canvas, texture } = useCanvasTexture();
+  const lastDrawRef = useRef(0);
+
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    if (t - lastDrawRef.current < 0.08) return;
+    lastDrawRef.current = t;
+
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+
+    ctx.fillStyle = "#050b12";
+    ctx.fillRect(0, 0, w, h);
+
+    if (history.length > 1) {
+      let min = Infinity;
+      let max = -Infinity;
+      for (const v of history) {
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+      const span = Math.max(max - min, 1e-6);
+      ctx.beginPath();
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 3;
+      history.forEach((v, i) => {
+        const x = (i / (history.length - 1)) * w;
+        const y = h * 0.62 - ((v - min) / span) * h * 0.4;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = accentColor;
+    ctx.font = "700 42px monospace";
+    ctx.fillText(value, 14, h * 0.34);
+
+    ctx.fillStyle = "#7d8894";
+    ctx.font = "500 18px monospace";
+    ctx.fillText(unit, 14, h * 0.34 + 24);
+
+    ctx.fillStyle = "#4b5563";
+    ctx.font = "600 15px monospace";
+    ctx.fillText(label, 14, h - 10);
+
+    texture.needsUpdate = true;
+  });
+
+  return (
+    <mesh>
+      <planeGeometry args={[width, height]} />
+      <meshBasicMaterial map={texture} toneMapped={false} />
+    </mesh>
+  );
+}
+
+function InstrumentBox({
+  position,
+  rotationY = 0,
+  width = 0.14,
+  height = 0.09,
+  depth = INSTR_DEPTH,
+  label,
+  readoutColor = "#0284c7",
+  highlighted = false,
+  value = 0,
+  unit = "",
+  history = [],
+}) {
   const [x, y, z] = position;
   const caseMat = hlt(MAT_INSTRUMENT_CASE, highlighted);
+  const displayValue = Number.isFinite(value) ? value.toFixed(2) : "0.00";
 
   return (
     <group position={[x, y + height / 2, z]} rotation={[0, rotationY, 0]}>
@@ -314,48 +478,51 @@ function InstrumentBox({ position, rotationY = 0, width = 0.14, height = 0.09, d
         <planeGeometry args={[width * 0.92, height * 0.7]} />
         <meshStandardMaterial {...MAT_INSTRUMENT_FACE} />
       </mesh>
-      <mesh position={[0, height * 0.14, -depth / 2 - 0.002]} rotation={[0, Math.PI, 0]}>
-        <planeGeometry args={[width * 0.55, height * 0.22]} />
-        <meshStandardMaterial color="#0f172a" emissive={readoutColor} emissiveIntensity={0.65} toneMapped={false} />
-      </mesh>
+
+      <group position={[0, height * 0.12, -depth / 2 - 0.0025]} rotation={[0, Math.PI, 0]}>
+        <InstrumentScreen
+          width={width * 0.72}
+          height={height * 0.46}
+          value={displayValue}
+          unit={unit}
+          label={label}
+          history={history}
+          accentColor={readoutColor}
+        />
+      </group>
+
       {[-1, 1].map((s) => (
         <mesh key={s} position={[s * width * 0.28, -height * 0.2, -depth / 2 - 0.006]} rotation={[Math.PI / 2, 0, 0]}>
           <cylinderGeometry args={[0.005, 0.005, 0.012, 16]} />
           <meshStandardMaterial {...MAT_TERMINAL} />
         </mesh>
       ))}
-      {label && (
-        <mesh position={[0, -height * 0.42, -depth / 2 - 0.002]} rotation={[0, Math.PI, 0]}>
-          <planeGeometry args={[width * 0.5, 0.012]} />
-          <meshStandardMaterial color="#0d1117" />
-        </mesh>
-      )}
     </group>
   );
 }
 
 function useBenchWirePoints({ v727Pos, v734Pos, v238Pos }) {
   return useMemo(() => {
-    const neckTop = [0, NECK_TOP_Y, 0];
+    const tubeExit = [0, FEEDTHROUGH_TUBE_TOP_Y, 0];
 
     const heaterLoop = [
-      neckTop,
-      [neckTop[0] - 0.06, NECK_TOP_Y + 0.05, neckTop[2] - 0.06],
-      [v727Pos[0] + 0.04, v727Pos[1] + 0.09, v727Pos[2] - 0.02],
+      tubeExit,
+      [-0.08, FEEDTHROUGH_TUBE_TOP_Y + 0.04, -0.05],
+      [v727Pos[0] + 0.03, v727Pos[1] + 0.08, v727Pos[2] - 0.02],
       [v727Pos[0], v727Pos[1] + 0.03, v727Pos[2]],
     ];
 
     const thermometerLoop = [
-      neckTop,
-      [neckTop[0] + 0.05, NECK_TOP_Y + 0.05, neckTop[2] - 0.05],
-      [v734Pos[0] - 0.03, v734Pos[1] + 0.09, v734Pos[2] - 0.02],
+      tubeExit,
+      [0.08, FEEDTHROUGH_TUBE_TOP_Y + 0.04, -0.05],
+      [v734Pos[0] - 0.03, v734Pos[1] + 0.08, v734Pos[2] - 0.02],
       [v734Pos[0], v734Pos[1] + 0.03, v734Pos[2]],
     ];
 
     const thermocoupleLoop = [
-      neckTop,
-      [neckTop[0] + 0.04, NECK_TOP_Y + 0.05, neckTop[2] + 0.06],
-      [v238Pos[0] - 0.02, v238Pos[1] + 0.09, v238Pos[2] - 0.03],
+      tubeExit,
+      [0.06, FEEDTHROUGH_TUBE_TOP_Y + 0.03, 0.06],
+      [v238Pos[0] - 0.02, v238Pos[1] + 0.08, v238Pos[2] - 0.03],
       [v238Pos[0], v238Pos[1] + 0.03, v238Pos[2]],
     ];
 
@@ -363,7 +530,14 @@ function useBenchWirePoints({ v727Pos, v734Pos, v238Pos }) {
   }, [v727Pos, v734Pos, v238Pos]);
 }
 
-export function ThermalConductivityApparatus({ phase = PHASE.IDLE, gradientHeaterOn = false, breakawayHeaterOn = false, highlightedPart = null }) {
+export function ThermalConductivityApparatus({
+  phase = PHASE.IDLE,
+  gradientHeaterOn = false,
+  breakawayHeaterOn = false,
+  highlightedPart = null,
+  solenoidCurrentA = 0,
+  readouts = {},
+}) {
   const is = (name) => highlightedPart === name;
 
   const v727Pos = [-0.32, CRYOSTAT_BASE_Y, -0.2];
@@ -376,14 +550,43 @@ export function ThermalConductivityApparatus({ phase = PHASE.IDLE, gradientHeate
     <group>
       <LabBench />
 
-      <ThermalCryostat highlighted={is("Cryostat")} />
+      <ThermalCryostat highlighted={is("Cryostat")} solenoidCurrentA={solenoidCurrentA} />
       <SampleAssembly gradientHeaterOn={gradientHeaterOn} breakawayHeaterOn={breakawayHeaterOn} highlighted={highlightedPart} />
 
-      <InstrumentBox position={v727Pos} rotationY={Math.PI * 0.15} label="V7-27" readoutColor="#0284c7" highlighted={is("V727")} />
-      <InstrumentBox position={v734Pos} rotationY={-Math.PI * 0.25} label="V7-34" readoutColor="#48d68a" highlighted={is("V734")} />
-      <InstrumentBox position={v238Pos} rotationY={Math.PI * 0.85} width={0.15} height={0.1} label="V2-38" readoutColor="#00d4b0" highlighted={is("V238")} />
+      <InstrumentBox
+        position={v727Pos}
+        rotationY={Math.PI * 0.15}
+        label="V7-27"
+        readoutColor="#0284c7"
+        value={readouts.v727?.value ?? 0}
+        unit={readouts.v727?.unit ?? "mV"}
+        history={readouts.v727?.history ?? []}
+        highlighted={is("V727")}
+      />
+      <InstrumentBox
+        position={v734Pos}
+        rotationY={-Math.PI * 0.25}
+        label="V7-34"
+        readoutColor="#48d68a"
+        value={readouts.v734?.value ?? 0}
+        unit={readouts.v734?.unit ?? "mV"}
+        history={readouts.v734?.history ?? []}
+        highlighted={is("V734")}
+      />
+      <InstrumentBox
+        position={v238Pos}
+        rotationY={Math.PI * 0.85}
+        width={0.15}
+        height={0.1}
+        label="V2-38"
+        readoutColor="#00d4b0"
+        value={readouts.v238?.value ?? 0}
+        unit={readouts.v238?.unit ?? "µV"}
+        history={readouts.v238?.history ?? []}
+        highlighted={is("V238")}
+      />
 
-      {/* Wiring from the cryostat neck out to each instrument */}
+      {/* Fan-out wires from single central tube exit to each laboratory bench instrument */}
       <RoutedWire points={heaterLoop} color={gradientHeaterOn ? "#ff6a3d" : "#e8c25a"} radius={0.0016} />
       <RoutedWire points={thermometerLoop} color="#9aa4b2" radius={0.0014} />
       <RoutedWire points={thermocoupleLoop} color="#00d4b0" radius={0.0014} />

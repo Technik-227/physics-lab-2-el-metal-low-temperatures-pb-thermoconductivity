@@ -70,6 +70,16 @@ export const NECK_RADIUS = 0.026;
 export const NECK_HEIGHT = 0.18;
 export const NECK_TOP_Y = CRYOSTAT_TOP_Y + NECK_HEIGHT;
 
+export const FEEDTHROUGH_TUBE_RADIUS = 0.006;
+export const FEEDTHROUGH_TUBE_HEIGHT = 0.22;
+export const FEEDTHROUGH_TUBE_TOP_Y = NECK_TOP_Y + 0.06;
+
+export const SOLENOID_RADIUS = NECK_RADIUS - 0.006;
+export const SOLENOID_WIRE_RADIUS = 0.0014;
+export const SOLENOID_TURNS = 26;
+export const SOLENOID_HEIGHT = NECK_HEIGHT * 0.5;
+export const SOLENOID_CENTER_Y = CRYOSTAT_TOP_Y + NECK_HEIGHT * 0.42;
+
 export const BLOCK_WIDTH = 0.05;
 export const BLOCK_HEIGHT = 0.09;
 export const BLOCK_DEPTH = 0.05;
@@ -95,9 +105,11 @@ export const BENCH_TOP_THICKNESS = 0.03;
 export const RENDER_ORDER = {
   N2_SCREEN: 1,
   VACUUM_JACKET: 2,
+  NECK_SOLENOID: 0,
+  NECK_WIRES: 0,
+  NECK_JACKET: 1,
 };
 
-// ── 3D Materials ──
 export const MAT_N2_SHIELD = { color: "#d7dee6", metalness: 0.88, roughness: 0.18 };
 export const MAT_VACUUM_JACKET = {
   color: "#8fa3ad",
@@ -115,15 +127,22 @@ export const MAT_LEAD_SAMPLE = { color: "#6b7280", metalness: 0.7, roughness: 0.
 export const MAT_HEATER_COIL = { color: "#c98a2f", metalness: 0.7, roughness: 0.4 };
 export const MAT_HEATER_COIL_ACTIVE = { color: "#ff6a3d", emissive: "#ff6a3d", emissiveIntensity: 0.6, metalness: 0.5, roughness: 0.35 };
 export const MAT_THERMOCOUPLE_WIRE = { color: "#e8c25a", metalness: 0.85, roughness: 0.3 };
-export const MAT_THERMOMETER_BODY = { color: "#3a3f47", metalness: 0.6, roughness: 0.35 };
+export const MAT_THERMOMETER_BODY = { color: "#252930", metalness: 0.7, roughness: 0.3 };
 export const MAT_FRAME_METAL = { color: "#606870", metalness: 0.8, roughness: 0.3 };
 export const MAT_BRASS_FITTING = { color: "#d4af37", metalness: 0.85, roughness: 0.35 };
 export const MAT_FROSTED_STEEL = { color: "#8a95a5", metalness: 0.7, roughness: 0.4 };
 export const MAT_TERMINAL = { color: "#1e293b", metalness: 0.5, roughness: 0.3 };
 export const MAT_INSTRUMENT_CASE = { color: "#1f2937", metalness: 0.4, roughness: 0.5 };
 export const MAT_INSTRUMENT_FACE = { color: "#111827", metalness: 0.2, roughness: 0.8 };
-export const MAT_GOLD_LEAD = { color: "#f59e0b" };
+export const MAT_GOLD_LEAD = { color: "#f59e0b", metalness: 0.9, roughness: 0.2 };
 export const MAT_BASE_WOOD = { color: "#2a1e11", metalness: 0.1, roughness: 0.75 };
-
+export const MAT_SOLENOID_COIL = { color: "#aeb6c2", metalness: 0.55, roughness: 0.5 };
+export const MAT_SOLENOID_COIL_ACTIVE = {
+  color: "#5ec8ff",
+  emissive: "#2f8fff",
+  emissiveIntensity: 0.4,
+  metalness: 0.4,
+  roughness: 0.4,
+};
 
 export const INSTR_DEPTH = 0.09;
