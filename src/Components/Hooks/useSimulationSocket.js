@@ -17,6 +17,23 @@ function resolveWsUrl() {
   return DEFAULT_WS_URL;
 }
 
+// A superconducting sample is not a "zero everything" state: R = rho = 0, but the solenoid
+// field H, the heater power P and the temperature difference dT keep their physical values.
+// Some backends still stream 0 for those three while state === "SC" - drop those zeros so the
+// store derives H = k·I, P = U·I and dT = P·l/(lambda_s·S) instead of overwriting them.
+const SC_PROTECTED_KEYS = ["fieldOe", "field", "powerW", "power", "deltaTK", "deltaT"];
+
+export function stripSuperconductingZeros(body) {
+  if (!body || typeof body !== "object") return body;
+  const sc = body.state === "SC" || body.isSuperconducting === true;
+  if (!sc) return body;
+  const clean = { ...body };
+  for (const key of SC_PROTECTED_KEYS) {
+    if (clean[key] === 0) delete clean[key];
+  }
+  return clean;
+}
+
 const MAX_RECONNECT_ATTEMPTS = 8;
 const BASE_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 15000;
@@ -91,10 +108,13 @@ export function useThermalSocket() {
       switch (type) {
         case EVT.STATE:
         case EVT.DATA:
-          store.applyServerFrame(body ?? msg);
+          store.applyServerFrame(stripSuperconductingZeros(body ?? msg));
           break;
+        // Compact points { t, rho, field, power, deltaT, state } are accepted as well and are
+        // appended directly to the active run by the store.
+        case "POINT":
         case EVT.POINT_RECORDED:
-          store.addRecordedPoint(body);
+          store.addRecordedPoint(stripSuperconductingZeros(body ?? msg));
           break;
         case EVT.PHASE_CHANGE:
           break;
@@ -133,9 +153,8 @@ export function useThermalSocket() {
   const send = useCallback((type, payload) => sendRef.current(type, payload), []);
 
   const setBaseTemp = useCallback((temperatureK) => useThermalStore.getState().setTargetTemperatureK(temperatureK), []);
-  const setGradientHeater = useCallback((on, powerMW) => useThermalStore.getState().setGradientHeater(on, powerMW), []);
-  const setBreakawayHeater = useCallback((on, powerMW) => useThermalStore.getState().setBreakawayHeater(on, powerMW), []);
-  const setSolenoidCurrent = useCallback((currentA) => useThermalStore.getState().setSolenoidCurrentA(currentA), []);
+  const setGradientHeater = useCallback((on, tempK) => useThermalStore.getState().setGradientHeater(on, tempK), []);
+  const setBreakawayHeater = useCallback((on) => useThermalStore.getState().setBreakawayHeater(on), []);
   const startSweep = useCallback(() => useThermalStore.getState().startSweep(), []);
   const stop = useCallback(() => useThermalStore.getState().stopSweep(), []);
   const resetBackend = useCallback(() => useThermalStore.getState().resetRun(), []);
@@ -200,7 +219,6 @@ export function useThermalSocket() {
     setBaseTemp,
     setGradientHeater,
     setBreakawayHeater,
-    setSolenoidCurrent,
     startSweep,
     stop,
     resetBackend,

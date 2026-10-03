@@ -8,8 +8,8 @@ export function Scene3D({
   gradientHeaterOn = false,
   breakawayHeaterOn = false,
   highlightedPart = null,
-  solenoidCurrentA = 0,
   readouts = {},
+  runs = [],
 }) {
   return (
     <>
@@ -33,14 +33,15 @@ export function Scene3D({
       <ContactShadows position={[0, TABLE_TOP_Y - 0.6, 0]} opacity={0.4} scale={4} blur={2} far={2} />
       <Environment preset="warehouse" />
 
-      {/* ── Cryostat + neck solenoid + N2 screen + sample block + heaters + instrumentation ── */}
+      {/* ── Cryostat + neck solenoid + N2 screen + sample block + heaters +
+           instrumentation + desktop laptop (live ρ(T) mirror of all 5 runs) ── */}
       <ThermalConductivityApparatus
         phase={phase}
         gradientHeaterOn={gradientHeaterOn}
         breakawayHeaterOn={breakawayHeaterOn}
         highlightedPart={highlightedPart}
-        solenoidCurrentA={solenoidCurrentA}
         readouts={readouts}
+        runs={runs}
       />
     </>
   );

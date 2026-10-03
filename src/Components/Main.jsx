@@ -7,7 +7,7 @@ import { useThermalSocket } from "./Hooks/useSimulationSocket";
 import { Scene3D } from "./Scene3D";
 import { ControlPanel } from "../Components/Components/Controlpanel";
 import { HardwareReadouts } from "../Components/Components/Hardwarereadouts";
-import { LambdaChart } from "../Components/Components/Lambdachart";
+import { ResistivityChart } from "../Components/Components/ResistivityChart";
 import { ResultsPanel } from "../Components/Components/ResultsPanel";
 import { TermsModal } from "./Tabs/TermsModal";
 import { SettingsModal } from "./Tabs/SettingsModal";
@@ -35,27 +35,30 @@ export default function ThermalConductivityLabMain() {
   const criticalFieldOe = useThermalStore((s) => s.criticalFieldOe);
   const isSuperconducting = useThermalStore((s) => s.isSuperconducting);
   const gradientHeaterOn = useThermalStore((s) => s.gradientHeaterOn);
-  const gradientPowerMW = useThermalStore((s) => s.gradientPowerMW);
+  const gradientTempK = useThermalStore((s) => s.gradientTempK);
   const breakawayHeaterOn = useThermalStore((s) => s.breakawayHeaterOn);
-  const breakawayPowerMW = useThermalStore((s) => s.breakawayPowerMW);
-  const solenoidCurrentA = useThermalStore((s) => s.solenoidCurrentA);
   const deltaTK = useThermalStore((s) => s.deltaTK);
-  const lambdaWmK = useThermalStore((s) => s.lambdaWmK);
+  const resistanceOhm = useThermalStore((s) => s.resistanceOhm);
+  const powerW = useThermalStore((s) => s.powerW);
+  const overload = useThermalStore((s) => s.overload);
   const thermometerOhm = useThermalStore((s) => s.thermometerOhm);
   const thermometerCurrentUA = useThermalStore((s) => s.thermometerCurrentUA);
   const voltmeterV727mV = useThermalStore((s) => s.voltmeterV727mV);
   const voltmeterV734mV = useThermalStore((s) => s.voltmeterV734mV);
   const voltmeterV238uV = useThermalStore((s) => s.voltmeterV238uV);
   const sweepProgress = useThermalStore((s) => s.sweepProgress);
-  const dataset = useThermalStore((s) => s.dataset);
+  const runs = useThermalStore((s) => s.runs);
+  const activeRunIndex = useThermalStore((s) => s.activeRunIndex);
   const liveHistory = useThermalStore((s) => s.liveHistory);
 
   const setTargetTemperatureK = useThermalStore((s) => s.setTargetTemperatureK);
   const setGradientHeater = useThermalStore((s) => s.setGradientHeater);
   const setBreakawayHeater = useThermalStore((s) => s.setBreakawayHeater);
-  const setSolenoidCurrentA = useThermalStore((s) => s.setSolenoidCurrentA);
   const recordPoint = useThermalStore((s) => s.recordPoint);
-  const clearDataset = useThermalStore((s) => s.clearDataset);
+  const switchRun = useThermalStore((s) => s.switchRun);
+  const clearRun = useThermalStore((s) => s.clearRun);
+  const clearAllRuns = useThermalStore((s) => s.clearAllRuns);
+  const toggleRunVisibility = useThermalStore((s) => s.toggleRunVisibility);
   const startSweep = useThermalStore((s) => s.startSweep);
   const stopSweep = useThermalStore((s) => s.stopSweep);
   const resetRun = useThermalStore((s) => s.resetRun);
@@ -117,44 +120,62 @@ export default function ThermalConductivityLabMain() {
           targetTemperatureK={targetTemperatureK}
           onSetBaseTemp={setTargetTemperatureK}
           gradientHeaterOn={gradientHeaterOn}
-          gradientPowerMW={gradientPowerMW}
+          gradientTempK={gradientTempK}
           onSetGradientHeater={setGradientHeater}
           breakawayHeaterOn={breakawayHeaterOn}
-          breakawayPowerMW={breakawayPowerMW}
           onSetBreakawayHeater={setBreakawayHeater}
-          solenoidCurrentA={solenoidCurrentA}
-          onSetSolenoidCurrent={setSolenoidCurrentA}
           fieldOe={fieldOe}
           criticalFieldOe={criticalFieldOe}
           isSuperconducting={isSuperconducting}
           deltaTK={deltaTK}
-          lambdaWmK={lambdaWmK}
+          resistanceOhm={resistanceOhm}
+          powerW={powerW}
+          overload={overload}
           sweepProgress={sweepProgress}
-          dataset={dataset}
+          runs={runs}
+          activeRunIndex={activeRunIndex}
+          onSwitchRun={switchRun}
+          onClearRun={clearRun}
+          onClearAllRuns={clearAllRuns}
           onStartSweep={startSweep}
           onStop={stopSweep}
           onReset={resetRun}
           onRecordPoint={recordPoint}
-          onClearDataset={clearDataset}
           onBeginDrag={beginParamDrag}
           onEndDrag={endParamDrag}
         />
 
-        <div style={S.canvas} className="lab-canvas">
+        <div style={{ ...S.canvas, flex: 1, minWidth: 0 }} className="lab-canvas">
           <Canvas shadows camera={{ position: [0.8, 1.1, 0.8], fov: 40 }} style={{ background: "#141820" }}>
             <Scene3D
               phase={phase}
               gradientHeaterOn={gradientHeaterOn}
               breakawayHeaterOn={breakawayHeaterOn}
               highlightedPart={null}
-              solenoidCurrentA={solenoidCurrentA}
               readouts={instrumentReadouts}
+              runs={runs}
             />
             <OrbitControls target={[0, 0.9, 0]} makeDefault minPolarAngle={0.1} maxPolarAngle={Math.PI / 2 + 0.1} maxDistance={3} minDistance={0.4} />
           </Canvas>
         </div>
 
-        <div className="lab-info" style={{ width: 380, maxWidth: 380, padding: "16px 14px", display: "flex", flexDirection: "column", gap: 14, borderLeft: `1px solid ${T.border}`, background: T.panel, overflowY: "auto" }}>
+        <div
+          className="lab-info"
+          style={{
+            width: 460,
+            minWidth: 420,
+            flexShrink: 0,
+            boxSizing: "border-box",
+            padding: "16px 14px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            borderLeft: `1px solid ${T.border}`,
+            background: T.panel,
+            overflowY: "auto",
+            overflowX: "hidden",
+          }}
+        >
           <HardwareReadouts
             L={L}
             voltmeterV727mV={voltmeterV727mV}
@@ -162,10 +183,11 @@ export default function ThermalConductivityLabMain() {
             voltmeterV238uV={voltmeterV238uV}
             thermometerCurrentUA={thermometerCurrentUA}
             thermometerOhm={thermometerOhm}
+            resistanceOhm={resistanceOhm}
             histories={instrumentHistories}
           />
-          <LambdaChart L={L} dataset={dataset} />
-          <ResultsPanel L={L} dataset={dataset} />
+          <ResistivityChart L={L} runs={runs} activeRunIndex={activeRunIndex} onToggleRun={toggleRunVisibility} />
+          <ResultsPanel L={L} runs={runs} activeRunIndex={activeRunIndex} onSwitchRun={switchRun} />
         </div>
       </div>
 

@@ -1,6 +1,7 @@
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
+import { RoundedBox } from "@react-three/drei";
 import {
   PHASE,
   CRYOSTAT_BASE_Y,
@@ -21,7 +22,6 @@ import {
   SOLENOID_TURNS,
   SOLENOID_HEIGHT,
   SOLENOID_CENTER_Y,
-  MAX_SOLENOID_CURRENT_A,
   BLOCK_WIDTH,
   BLOCK_HEIGHT,
   BLOCK_DEPTH,
@@ -38,6 +38,13 @@ import {
   BENCH_WIDTH,
   BENCH_DEPTH,
   BENCH_TOP_THICKNESS,
+  LAPTOP_POSITION,
+  LAPTOP_ROTATION_Y,
+  LAPTOP_BASE_WIDTH,
+  LAPTOP_BASE_DEPTH,
+  LAPTOP_BASE_THICKNESS,
+  LAPTOP_SCREEN_HEIGHT,
+  LAPTOP_SCREEN_OPEN_ANGLE,
   RENDER_ORDER,
   MAT_FRAME_METAL,
   MAT_BRASS_FITTING,
@@ -57,7 +64,23 @@ import {
   MAT_THERMOMETER_BODY,
   MAT_SOLENOID_COIL,
   MAT_SOLENOID_COIL_ACTIVE,
+  MAT_LAPTOP_BODY,
+  MAT_LAPTOP_KEYBOARD,
+  MAT_LAPTOP_BEZEL,
 } from "./constants";
+import {
+  RT_X_MIN_K,
+  RT_X_MAX_K,
+  RT_X_TICKS,
+  RHO_THEME as C,
+  buildSeries,
+  pointResistivityOhmCm,
+  getResistivityScale,
+  niceRange,
+  formatTick,
+  seriesOffsetPx,
+  traceSmoothPath,
+} from "./chartUtils";
 
 function hlt(baseMat, active) {
   if (!active) return baseMat;
@@ -135,7 +158,9 @@ function LabBench() {
   );
 }
 
-function SolenoidCoil({ position, active = 0, highlighted = false }) {
+// The applied field is now a fixed, always-on constant (10 µA) rather than a
+// variable current, so the coil is rendered as permanently energized.
+function SolenoidCoil({ position, energized = true, highlighted = false }) {
   const geometry = useMemo(() => {
     const segmentsPerTurn = 14;
     const totalSegments = SOLENOID_TURNS * segmentsPerTurn;
@@ -152,8 +177,8 @@ function SolenoidCoil({ position, active = 0, highlighted = false }) {
 
   const mat = highlighted
     ? hlt(MAT_SOLENOID_COIL, true)
-    : active > 0
-    ? { ...MAT_SOLENOID_COIL_ACTIVE, emissiveIntensity: 0.22 + active * 0.5 }
+    : energized
+    ? { ...MAT_SOLENOID_COIL_ACTIVE, emissiveIntensity: 0.3 }
     : MAT_SOLENOID_COIL;
 
   return (
@@ -163,9 +188,8 @@ function SolenoidCoil({ position, active = 0, highlighted = false }) {
   );
 }
 
-export function ThermalCryostat({ highlighted = false, solenoidCurrentA = 0 }) {
+export function ThermalCryostat({ highlighted = false }) {
   const jacketMat = hlt(MAT_FROSTED_STEEL, highlighted);
-  const solenoidActive = Math.min(1, Math.max(0, solenoidCurrentA / MAX_SOLENOID_CURRENT_A));
 
   return (
     <group>
@@ -203,8 +227,10 @@ export function ThermalCryostat({ highlighted = false, solenoidCurrentA = 0 }) {
         <meshStandardMaterial {...MAT_GOLD_LEAD} />
       </mesh>
 
-      {/* Superconducting solenoid, wound inside the neck bore */}
-      <SolenoidCoil position={[0, SOLENOID_CENTER_Y, 0]} active={solenoidActive} highlighted={highlighted} />
+      {/* Superconducting solenoid, wound inside the neck bore. The applied
+          field is now a fixed 10 µA constant, so the coil is always shown
+          energized. */}
+      <SolenoidCoil position={[0, SOLENOID_CENTER_Y, 0]} energized highlighted={highlighted} />
 
       <HollowRing
         position={[0, NECK_TOP_Y, 0]}
@@ -348,9 +374,9 @@ export function SampleAssembly({ gradientHeaterOn = false, breakawayHeaterOn = f
         <meshStandardMaterial {...hlt(MAT_LEAD_SAMPLE, is("Sample"))} />
       </mesh>
 
-      {/* Gradient heater (1) at top */}
+      {/* Gradient heater (1) at top — now driven by a Kelvin setpoint */}
       <HeaterCoil position={[0, GRADIENT_HEATER_Y, 0]} active={gradientHeaterOn} highlighted={is("GradientHeater")} />
-      {/* Breakaway heater (9) at bottom */}
+      {/* Breakaway heater (9) at bottom — fixed at the LHe bath temperature */}
       <HeaterCoil position={[0, BREAKAWAY_HEATER_Y, 0]} active={breakawayHeaterOn} highlighted={is("BreakawayHeater")} />
 
       {/* Differential thermocouple (14) taps, l = 50 mm apart along specimen */}
@@ -530,13 +556,415 @@ function useBenchWirePoints({ v727Pos, v734Pos, v238Pos }) {
   }, [v727Pos, v734Pos, v238Pos]);
 }
 
+// ── Laptop: live ρ(T) readout on the bench ───────────────────────────────
+// The canvas texture mirrors the right-hand sidebar chart: same dark theme, same axes
+// (0 … 300 K), same nice-number ticks, same unit (mΩ·cm), the same spline through the
+// registered points and the same 8 run colours. No reference curves or Tc guides.
+
+const SCREEN_TEX_W = 768;
+const SCREEN_TEX_H = 452;
+const EMPTY_RUNS = [];
+const SCR_JITTER_PX = 2.2; // texture pixels between overlapping runs
+
+function drawRunLegend(ctx, runs, rightX, baseY) {
+  ctx.font = "600 12px monospace";
+  ctx.textAlign = "right";
+  let cursor = rightX;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const run = runs[i];
+    const label = `R${i + 1}`;
+    ctx.globalAlpha = run.active ? 1 : 0.3;
+    ctx.fillStyle = run.color;
+    ctx.fillText(label, cursor, baseY);
+    const tw = ctx.measureText(label).width;
+    ctx.fillRect(cursor - tw - 12, baseY - 9, 8, 8);
+    cursor -= tw + 12 + 10;
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "left";
+}
+
+// Frame for the graph: grid, L-shaped axes, outward major + minor ticks, tick labels and
+// axis titles ("T, K" and "ρ, unit") on the dark paper.
+function drawPanelFrame(ctx, box, { xMin, xMax, xTicks, range, unit }) {
+  const { x0, y0, w, h } = box;
+  const padL = 72;
+  const padR = 18;
+  const padT = 14;
+  const padB = 46;
+  const px0 = x0 + padL;
+  const px1 = x0 + w - padR;
+  const py0 = y0 + padT;
+  const py1 = y0 + h - padB; // bottom of the plot (NOT necessarily value 0)
+  const plotX = (t) => px0 + ((t - xMin) / (xMax - xMin)) * (px1 - px0);
+  const plotY = (v) => py1 - ((v - range.min) / (range.max - range.min)) * (py1 - py0);
+  const xStep = xTicks.length > 1 ? xTicks[1] - xTicks[0] : 1;
+
+  // grid
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = C.grid;
+  range.ticks.forEach((v) => {
+    ctx.beginPath();
+    ctx.moveTo(px0, plotY(v));
+    ctx.lineTo(px1, plotY(v));
+    ctx.stroke();
+  });
+  xTicks
+    .filter((t) => t > xMin)
+    .forEach((t) => {
+      ctx.beginPath();
+      ctx.moveTo(plotX(t), py0);
+      ctx.lineTo(plotX(t), py1);
+      ctx.stroke();
+    });
+
+  // ticks (outward): major + minor
+  ctx.strokeStyle = C.axis;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  range.ticks.forEach((v) => {
+    ctx.moveTo(px0 - 6, plotY(v));
+    ctx.lineTo(px0, plotY(v));
+  });
+  xTicks.forEach((t) => {
+    ctx.moveTo(plotX(t), py1);
+    ctx.lineTo(plotX(t), py1 + 6);
+  });
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  range.ticks.forEach((v) => {
+    const m = v + range.step / 2;
+    if (m < range.max) {
+      ctx.moveTo(px0 - 3.5, plotY(m));
+      ctx.lineTo(px0, plotY(m));
+    }
+  });
+  xTicks.slice(0, -1).forEach((t) => {
+    ctx.moveTo(plotX(t + xStep / 2), py1);
+    ctx.lineTo(plotX(t + xStep / 2), py1 + 3.5);
+  });
+  ctx.stroke();
+
+  // tick labels (plain numbers; units live in the axis titles)
+  ctx.fillStyle = C.textMuted;
+  ctx.font = "12px monospace";
+  ctx.textAlign = "right";
+  range.ticks.forEach((v) => ctx.fillText(formatTick(v, range.step), px0 - 10, plotY(v) + 4));
+  ctx.textAlign = "center";
+  xTicks.forEach((t) => ctx.fillText(`${t}`, plotX(t), py1 + 20));
+
+  // axes (drawn last so they sit on top of grid / ticks)
+  ctx.strokeStyle = C.axis;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(px0, py0);
+  ctx.lineTo(px0, py1);
+  ctx.lineTo(px1, py1);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+
+  // axis titles
+  ctx.fillStyle = C.text;
+  ctx.font = "600 14px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText("T, K", (px0 + px1) / 2, py1 + 40);
+  ctx.save();
+  ctx.translate(x0 + 14, (py0 + py1) / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(`ρ, ${unit}`, 0, 0);
+  ctx.restore();
+  ctx.textAlign = "left";
+
+  return { px0, px1, py0, py1, plotX, plotY };
+}
+
+// Smooth monotone cubic spline through the registered points (see chartUtils.smoothSegments).
+function strokeSmooth(ctx, pts, color, width = 2) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  traceSmoothPath(ctx, pts);
+  ctx.stroke();
+}
+
+// Circle = resistive point, diamond = zero-resistance (superconducting) point.
+function drawRunMarker(ctx, run, pt, sc) {
+  ctx.beginPath();
+  if (sc) {
+    const d = 5;
+    ctx.moveTo(pt.x, pt.y - d);
+    ctx.lineTo(pt.x + d, pt.y);
+    ctx.lineTo(pt.x, pt.y + d);
+    ctx.lineTo(pt.x - d, pt.y);
+    ctx.closePath();
+  } else {
+    ctx.arc(pt.x, pt.y, 3.6, 0, Math.PI * 2);
+  }
+  ctx.fillStyle = run.color;
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = C.marker;
+  ctx.stroke();
+  ctx.lineWidth = 1;
+}
+
+// ρ(T) = R(T) · A/L: x runs 0 … 300 K, y is anchored at 0 with a thin pad below. Only the
+// registered points of each visible run and the spline through them are drawn.
+function drawResistivityPanel(ctx, box, runs) {
+  const scale = getResistivityScale(runs);
+  const { series, maxValue } = buildSeries(runs, pointResistivityOhmCm, scale.factor);
+  const range = niceRange(0, series.length ? maxValue : 1000, 7, { padBottom: 0.05, tickMin: 0 });
+  const f = drawPanelFrame(ctx, box, {
+    xMin: RT_X_MIN_K,
+    xMax: RT_X_MAX_K,
+    xTicks: RT_X_TICKS,
+    range,
+    unit: scale.unit,
+  });
+  const yZero = f.plotY(0);
+
+  // ρ = 0 baseline
+  ctx.strokeStyle = C.zeroLine;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(f.px0, yZero);
+  ctx.lineTo(f.px1, yZero);
+  ctx.stroke();
+
+  series.forEach(({ run, points }, si) => {
+    const off = seriesOffsetPx(si, series.length, SCR_JITTER_PX);
+    const pts = points.map((p) => ({ x: f.plotX(p.t), y: f.plotY(p.v) + off, sc: p.sc }));
+    strokeSmooth(ctx, pts, run.color, 2);
+    pts.forEach((q) => drawRunMarker(ctx, run, q, q.sc));
+  });
+  ctx.lineWidth = 1;
+
+  if (series.length === 0) {
+    ctx.fillStyle = C.textMuted;
+    ctx.font = "12px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("no data — record a point or start a sweep", (f.px0 + f.px1) / 2, (f.py0 + f.py1) / 2 - 20);
+    ctx.textAlign = "left";
+  }
+}
+
+function drawLaptopScreen(ctx, w, h, runs) {
+  ctx.fillStyle = C.paper; // deep charcoal scientific background
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  ctx.fillStyle = C.text;
+  ctx.font = "600 15px monospace";
+  ctx.fillText("ρ(T)  —  HTSC series", 12, 20);
+  drawRunLegend(ctx, runs, w - 12, 20);
+
+  // Single full-height graph panel for ρ(T)
+  const fullBox = { x0: 10, y0: 30, w: w - 20, h: h - 40 };
+  drawResistivityPanel(ctx, fullBox, runs);
+}
+
+function LaptopScreenTexture({ width, height, runs }) {
+  const { canvas, texture } = useCanvasTexture(SCREEN_TEX_W, SCREEN_TEX_H);
+  const drawnForRef = useRef(null);
+
+  useEffect(() => {
+    texture.anisotropy = 8; // keeps tick labels readable at oblique camera angles
+  }, [texture]);
+
+  useFrame(() => {
+    // The store creates a new `runs` array on every change, so an identity
+    // check is enough to skip redrawing when nothing has changed.
+    if (drawnForRef.current === runs) return;
+    drawnForRef.current = runs;
+    drawLaptopScreen(canvas.getContext("2d"), canvas.width, canvas.height, runs);
+    texture.needsUpdate = true;
+  });
+
+  return (
+    <mesh>
+      <planeGeometry args={[width, height]} />
+      <meshBasicMaterial map={texture} toneMapped={false} />
+    </mesh>
+  );
+}
+
+// ── Keyboard: instanced keycaps (one draw call for ~85 keys) ──────────────
+// Row layouts in key units; every row sums to 15 units of width.
+const KEY_ROWS = [
+  { h: 0.72, keys: [1.5, ...Array(12).fill(1), 1.5] }, // Esc · F1–F12 · Del
+  { h: 1, keys: [...Array(13).fill(1), 2] }, // number row + Backspace
+  { h: 1, keys: [1.5, ...Array(12).fill(1), 1.5] }, // Tab row
+  { h: 1, keys: [1.75, ...Array(11).fill(1), 2.25] }, // Caps · Enter
+  { h: 1, keys: [2.25, ...Array(10).fill(1), 2.75] }, // Shifts
+  { h: 1, keys: [1.25, 1, 1.25, 1.25, 6.25, 1.25, 1.25, 1.5] }, // Space row
+];
+const KEY_TOP_H = 0.0018;
+const KEY_COLOR = "#2c3138";
+const KEY_COLOR_MOD = "#22262c";
+
+function buildKeyLayout(areaW) {
+  const unit = areaW / 15;
+  const gap = unit * 0.1;
+  const keys = [];
+  let cursorZ = 0;
+  KEY_ROWS.forEach((row) => {
+    const rowD = row.h * unit;
+    let cursorX = -areaW / 2;
+    row.keys.forEach((units) => {
+      const kw = units * unit;
+      keys.push({ x: cursorX + kw / 2, z: cursorZ + rowD / 2, w: kw - gap, d: rowD - gap, mod: units !== 1 });
+      cursorX += kw;
+    });
+    cursorZ += rowD;
+  });
+  return { keys, depth: cursorZ };
+}
+
+function LaptopKeyboard({ areaWidth, position }) {
+  const { keys, depth } = useMemo(() => buildKeyLayout(areaWidth), [areaWidth]);
+  const meshRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    keys.forEach((k, i) => {
+      dummy.position.set(k.x, 0, k.z - depth / 2);
+      dummy.scale.set(k.w, KEY_TOP_H, k.d);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, color.set(k.mod ? KEY_COLOR_MOD : KEY_COLOR));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [keys, depth]);
+
+  return (
+    <instancedMesh ref={meshRef} args={[null, null, keys.length]} position={position} castShadow frustumCulled={false}>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial color="#ffffff" metalness={0.2} roughness={0.55} />
+    </instancedMesh>
+  );
+}
+
+function LaptopTouchpad({ width, depth, position, baseT }) {
+  const rim = 0.0015;
+  const rimH = 0.0009;
+  const plateH = 0.0005;
+  const [px, , pz] = position;
+  return (
+    <group position={[px, 0, pz]}>
+      {/* Touchpad glass, sitting slightly below the surrounding rim so it reads as sunken */}
+      <mesh position={[0, baseT + plateH / 2, 0]} receiveShadow>
+        <boxGeometry args={[width, plateH, depth]} />
+        <meshStandardMaterial color="#8d95a0" metalness={0.25} roughness={0.28} />
+      </mesh>
+      {/* Bevelled rim made of four thin bars */}
+      {[
+        [0, -(depth / 2 + rim / 2), width + rim * 2, rim],
+        [0, depth / 2 + rim / 2, width + rim * 2, rim],
+        [-(width / 2 + rim / 2), 0, rim, depth],
+        [width / 2 + rim / 2, 0, rim, depth],
+      ].map(([x, z, w, d], i) => (
+        <mesh key={i} position={[x, baseT + rimH / 2, z]}>
+          <boxGeometry args={[w, rimH, d]} />
+          <meshStandardMaterial {...MAT_LAPTOP_KEYBOARD} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+export function Laptop({ position = LAPTOP_POSITION, rotationY = LAPTOP_ROTATION_Y, runs = EMPTY_RUNS }) {
+  const baseW = LAPTOP_BASE_WIDTH;
+  const baseD = LAPTOP_BASE_DEPTH;
+  const baseT = LAPTOP_BASE_THICKNESS;
+  const screenH = LAPTOP_SCREEN_HEIGHT;
+
+  // Keyboard deck (plate) is 86 % of the base width; keys sit inside it.
+  const deckW = baseW * 0.86;
+  const keyAreaW = deckW - 0.006;
+  const { depth: keysDepth } = useMemo(() => buildKeyLayout(keyAreaW), [keyAreaW]);
+  const deckD = keysDepth + 0.006;
+  const deckBackZ = -baseD / 2 + 0.013;
+  const deckCenterZ = deckBackZ + deckD / 2;
+  const deckT = 0.0012;
+
+  const touchW = baseW * 0.3;
+  const touchD = baseD * 0.28;
+  const touchZ = deckBackZ + deckD + 0.0045 + touchD / 2 + 0.0015;
+
+  const hingeZ = -baseD / 2 + 0.004;
+
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {/* Aluminium chassis */}
+      <RoundedBox args={[baseW, baseT, baseD]} radius={0.0018} smoothness={3} position={[0, baseT / 2, 0]} castShadow receiveShadow>
+        <meshStandardMaterial {...MAT_LAPTOP_BODY} />
+      </RoundedBox>
+
+      {/* Keyboard deck + keycaps */}
+      <mesh position={[0, baseT + deckT / 2, deckCenterZ]} castShadow receiveShadow>
+        <boxGeometry args={[deckW, deckT, deckD]} />
+        <meshStandardMaterial {...MAT_LAPTOP_KEYBOARD} />
+      </mesh>
+      <LaptopKeyboard areaWidth={keyAreaW} position={[0, baseT + deckT + KEY_TOP_H / 2, deckCenterZ]} />
+
+      {/* Touchpad centred below the keyboard */}
+      <LaptopTouchpad width={touchW} depth={touchD} position={[0, 0, touchZ]} baseT={baseT} />
+
+      {/* Cylindrical hinge barrel + end knuckles */}
+      <group position={[0, baseT + 0.0015, hingeZ]}>
+        <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+          <cylinderGeometry args={[0.0035, 0.0035, baseW * 0.74, 20]} />
+          <meshStandardMaterial {...MAT_FRAME_METAL} />
+        </mesh>
+        {[-1, 1].map((s) => (
+          <mesh key={s} position={[s * baseW * 0.4, 0, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.0042, 0.0042, baseW * 0.12, 20]} />
+            <meshStandardMaterial {...MAT_LAPTOP_BODY} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Lid, tilted back at a natural laptop angle */}
+      <group position={[0, baseT + 0.0015, hingeZ]} rotation={[-(Math.PI / 2 - LAPTOP_SCREEN_OPEN_ANGLE), 0, 0]}>
+        {/* Outer aluminium shell */}
+        <RoundedBox args={[baseW, screenH, 0.004]} radius={0.0016} smoothness={3} position={[0, screenH / 2 + 0.003, -0.0035]} castShadow>
+          <meshStandardMaterial {...MAT_LAPTOP_BODY} />
+        </RoundedBox>
+        {/* Black front bezel */}
+        <mesh position={[0, screenH / 2 + 0.003, -0.00075]} castShadow>
+          <boxGeometry args={[baseW - 0.0006, screenH - 0.0006, 0.0015]} />
+          <meshStandardMaterial {...MAT_LAPTOP_BEZEL} />
+        </mesh>
+        {/* Webcam */}
+        <mesh position={[0, screenH * 0.985 + 0.003, 0.0004]}>
+          <circleGeometry args={[0.0013, 16]} />
+          <meshStandardMaterial color="#2a3a46" metalness={0.6} roughness={0.2} />
+        </mesh>
+        {/* Live graph display: slim side/top bezels, wider chin */}
+        <group position={[0, screenH * 0.53 + 0.003, 0.0004]}>
+          <LaptopScreenTexture width={baseW * 0.95} height={screenH * 0.88} runs={runs} />
+        </group>
+      </group>
+    </group>
+  );
+}
+
 export function ThermalConductivityApparatus({
   phase = PHASE.IDLE,
   gradientHeaterOn = false,
   breakawayHeaterOn = false,
   highlightedPart = null,
-  solenoidCurrentA = 0,
   readouts = {},
+  runs = [],
 }) {
   const is = (name) => highlightedPart === name;
 
@@ -550,7 +978,7 @@ export function ThermalConductivityApparatus({
     <group>
       <LabBench />
 
-      <ThermalCryostat highlighted={is("Cryostat")} solenoidCurrentA={solenoidCurrentA} />
+      <ThermalCryostat highlighted={is("Cryostat")} />
       <SampleAssembly gradientHeaterOn={gradientHeaterOn} breakawayHeaterOn={breakawayHeaterOn} highlighted={highlightedPart} />
 
       <InstrumentBox
@@ -585,6 +1013,9 @@ export function ThermalConductivityApparatus({
         history={readouts.v238?.history ?? []}
         highlighted={is("V238")}
       />
+
+      {/* Desktop laptop mirroring the ρ(T) sidebar chart (all 5 runs) */}
+      <Laptop runs={runs} />
 
       {/* Fan-out wires from single central tube exit to each laboratory bench instrument */}
       <RoutedWire points={heaterLoop} color={gradientHeaterOn ? "#ff6a3d" : "#e8c25a"} radius={0.0016} />
