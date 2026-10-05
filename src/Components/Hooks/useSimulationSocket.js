@@ -108,21 +108,13 @@ export function useThermalSocket() {
       switch (type) {
         case EVT.STATE:
         case EVT.DATA:
-<<<<<<< HEAD
-          store.applyServerFrame(stripSuperconductingZeros(body ?? msg));
-=======
           store.applyServerFrame(body ?? msg);
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
           break;
         // Compact points { t, rho, field, power, deltaT, state } are accepted as well and are
         // appended directly to the active run by the store.
         case "POINT":
         case EVT.POINT_RECORDED:
-<<<<<<< HEAD
-          store.addRecordedPoint(stripSuperconductingZeros(body ?? msg));
-=======
           store.addRecordedPoint(body);
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
           break;
         case EVT.PHASE_CHANGE:
           break;
@@ -158,17 +150,12 @@ export function useThermalSocket() {
     };
   }, []);
 
-  const send = useCallback((type, payload) => sendRef.current(type, payload), []);
+  const send = useCallback((type, payload) => sendRef.current(type, payload), [W]);
 
   const setBaseTemp = useCallback((temperatureK) => useThermalStore.getState().setTargetTemperatureK(temperatureK), []);
-<<<<<<< HEAD
-  const setGradientHeater = useCallback((on, tempK) => useThermalStore.getState().setGradientHeater(on, tempK), []);
-  const setBreakawayHeater = useCallback((on) => useThermalStore.getState().setBreakawayHeater(on), []);
-=======
   const setGradientHeater = useCallback((on, powerMW) => useThermalStore.getState().setGradientHeater(on, powerMW), []);
   const setBreakawayHeater = useCallback((on, powerMW) => useThermalStore.getState().setBreakawayHeater(on, powerMW), []);
   const setSolenoidCurrent = useCallback((currentA) => useThermalStore.getState().setSolenoidCurrentA(currentA), []);
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
   const startSweep = useCallback(() => useThermalStore.getState().startSweep(), []);
   const stop = useCallback(() => useThermalStore.getState().stopSweep(), []);
   const resetBackend = useCallback(() => useThermalStore.getState().resetRun(), []);
