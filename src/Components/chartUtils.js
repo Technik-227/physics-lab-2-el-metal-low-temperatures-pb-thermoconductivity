@@ -1,36 +1,30 @@
-import { T_MAX_K } from "./constants";
+import { T_MIN_K, T_MAX_K } from "./constants";
 import { powerUnitFor, resistanceUnitFor, resistivityUnitFor } from "./units";
 import { resistivityOhmCm } from "./physicsEngine";
 
-// ── Shared axis definitions ──────────────────────────────────────────────
-// ρ(T): x axis 0 … 300 K, major ticks every 50 K (like the reference figure).
-export const RT_X_MIN_K = 0;
+export const RT_X_MIN_K = T_MIN_K;
 export const RT_X_MAX_K = T_MAX_K;
 export const RT_X_TICKS = [0, 50, 100, 150, 200, 250, 300];
-// Legacy alias, kept only so stale imports (e.g. the old PTChart) keep resolving.
-export const X_TICKS = RT_X_TICKS.slice(1);
 
-/**
- * Dark scientific theme shared by the sidebar SVG chart and the 3D laptop canvas.
- * No reference-curve colours any more: only measured series are drawn.
- */
+export const RHO_EMPTY_Y_MAX = 2;
+
+export const DENSE_POINT_COUNT = 40;
+export const markerRadius = (pointCount, normal = 3.4, dense = 1.5) => (pointCount > DENSE_POINT_COUNT ? dense : normal);
+
 export const RHO_THEME = {
-  paper: "#0f172a", // plot paper / chart background
-  axis: "#94a3b8", // axis lines and ticks
+  paper: "#0f172a",
+  axis: "#94a3b8",
   grid: "rgba(255, 255, 255, 0.08)",
-  text: "#f8fafc", // titles, axis labels
-  textMuted: "#cbd5e1", // tick labels, hints
-  marker: "#0f172a", // marker outline (matches the paper)
+  text: "#f8fafc",
+  textMuted: "#cbd5e1",
+  marker: "#0f172a",
   zeroLine: "rgba(148, 163, 184, 0.45)",
   tooltipBg: "rgba(15, 23, 42, 0.96)",
   tooltipBorder: "rgba(148, 163, 184, 0.35)",
 };
 
-/** Minimum vertical headroom added above / below the data (fraction of the data span). */
 export const RANGE_PAD_FRAC = 0.12;
-
-/** Vertical pixel spacing between overlapping runs (see seriesOffsetPx). */
-export const SERIES_JITTER_PX = 1.6;
+export const SERIES_JITTER_PX = 1.4;
 
 function niceStep(rough) {
   const mag = 10 ** Math.floor(Math.log10(rough));
@@ -39,21 +33,6 @@ function niceStep(rough) {
   return nice * mag;
 }
 
-/**
- * Axis range with dynamic headroom.
- *
- * The visible domain is [min - padBottom*span, max + padTop*span] (so curves never touch
- * or clip against the plot borders), and the ticks are "nice" 1 / 2 / 2.5 / 5 x 10^n
- * multiples that fall inside that domain.
- *
- * Options:
- *   padTop / padBottom  headroom as a fraction of the data span (default 12 %)
- *   nonNegative         never extend the domain below 0
- *   tickMin             do not emit ticks below this value (e.g. 0 -> no negative labels
- *                       even when the domain dips below zero to show the ρ = 0 baseline)
- *
- * Returns { min, max, step, ticks }.
- */
 export function niceRange(minValue, maxValue, tickCount = 4, opts = {}) {
   const { padTop = RANGE_PAD_FRAC, padBottom = RANGE_PAD_FRAC, nonNegative = false, tickMin = -Infinity } = opts;
   let lo = Number.isFinite(minValue) ? minValue : 0;
@@ -61,7 +40,7 @@ export function niceRange(minValue, maxValue, tickCount = 4, opts = {}) {
   if (hi < lo) [lo, hi] = [hi, lo];
 
   let span = hi - lo;
-  if (span <= 1e-15) span = Math.abs(hi) > 1e-15 ? Math.abs(hi) * 0.2 : 1; // flat / empty data
+  if (span <= 1e-15) span = Math.abs(hi) > 1e-15 ? Math.abs(hi) * 0.2 : 1;
 
   let min = lo - span * padBottom;
   const max = hi + span * padTop;
@@ -74,13 +53,11 @@ export function niceRange(minValue, maxValue, tickCount = 4, opts = {}) {
   return { min, max, step, ticks };
 }
 
-/** Zero-based "nice" scale with headroom above the data. Returns { min: 0, max, step, ticks }. */
 export function niceScale(maxValue, tickCount = 4, padFrac = RANGE_PAD_FRAC) {
   const m = Number.isFinite(maxValue) && maxValue > 0 ? maxValue : 1;
   return niceRange(0, m, tickCount, { padTop: padFrac, padBottom: 0, tickMin: 0 });
 }
 
-/** Formats a tick using only as many decimals as the step needs. */
 export function formatTick(value, step) {
   let decimals = 0;
   while (decimals < 5 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-9) {
@@ -91,16 +68,7 @@ export function formatTick(value, step) {
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
-/**
- * Builds one series per *visible* run that has plottable data, sorted by temperature.
- * `factor` scales the value (e.g. Ω·cm -> mΩ·cm) for display only. Points whose value is not
- * a finite number (e.g. instrument overload) are skipped rather than plotted as a fake 0.
- * Every point carries the full tuple needed by the tooltip: t, v, H, P, ΔT, state.
- * Two points at the identical temperature collapse to the newer one (a spline needs a
- * strictly increasing x).
- */
 export function buildSeries(runs, valueKey, factor = 1) {
-  // valueKey may be a property name ("resistanceOhm") or an accessor (p) => number.
   const read = typeof valueKey === "function" ? valueKey : (p) => p[valueKey];
   const series = [];
   let maxValue = -Infinity;
@@ -136,66 +104,37 @@ export function buildSeries(runs, valueKey, factor = 1) {
   return { series, maxValue, minValue };
 }
 
-/**
- * Small vertical pixel offset for the i-th of `count` visible series, centred on 0, so
- * runs that share identical values (several runs sitting at ρ = 0) fan out instead of
- * hiding each other. Purely visual - never applied to data.
- */
 export function seriesOffsetPx(index, count, stepPx = SERIES_JITTER_PX) {
   if (count <= 1) return 0;
   return (index - (count - 1) / 2) * stepPx;
 }
 
-// ── Units ─────────────────────────────────────────────────────────────────
-
-/** One shared µW / mW unit for every visible run. */
 export function getPowerScale(runs) {
   const { maxValue } = buildSeries(runs, "powerW", 1);
   return powerUnitFor(maxValue);
 }
 
-/** One shared Ω / mΩ / µΩ / nΩ unit for every visible run. */
 export function getResistanceScale(runs) {
   const { maxValue } = buildSeries(runs, "resistanceOhm", 1);
   return resistanceUnitFor(maxValue);
 }
 
-// ── ρ(T) helpers ──────────────────────────────────────────────────────────
-
-/**
- * ρ in Ω·cm for a recorded point. Superconducting points give exactly 0; instrument
- * overload ("OL") and missing values give NaN so they are never drawn.
- */
 export function pointResistivityOhmCm(p) {
   if (p.overload) return NaN;
   if (isNum(p.resistivityOhmCm)) return p.resistivityOhmCm;
   return resistivityOhmCm(p.resistanceOhm);
 }
 
-/** One shared mΩ·cm (pinned in units.js) / µΩ·cm / nΩ·cm unit for every visible run. */
 export function getResistivityScale(runs) {
   const { maxValue } = buildSeries(runs, pointResistivityOhmCm, 1);
   return resistivityUnitFor(maxValue);
 }
 
-// ── Straight segments ─────────────────────────────────────────────────────
-
-/** SVG path string joining {x, y} points with solid straight segments. */
 export function polylinePathD(points) {
   if (points.length < 2) return "";
   return points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(" ");
 }
 
-// ── Smooth curves: monotone cubic spline (PCHIP) ──────────────────────────
-
-/**
- * Cubic Hermite spline through {x, y} points (Fritsch-Carlson / PCHIP tangents),
- * converted to cubic Bézier segments. The curve passes exactly through every registered
- * point, is C¹, and - unlike a plain Catmull-Rom - never overshoots: the flat ρ = 0 branch
- * stays flat, there is no ringing before the steep superconducting drop, and the peak
- * values are not exceeded. x must be strictly increasing.
- * Returns [{ c1x, c1y, c2x, c2y, x, y }].
- */
 export function smoothSegments(points) {
   const n = points.length;
   if (n < 2) return [];
@@ -246,7 +185,6 @@ export function smoothSegments(points) {
   return segs;
 }
 
-/** SVG path string for a smooth curve through the points (empty for < 2 points). */
 export function smoothPathD(points) {
   if (points.length < 2) return "";
   let d = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
@@ -256,7 +194,6 @@ export function smoothPathD(points) {
   return d;
 }
 
-/** Traces the same smooth curve onto a canvas 2D context (caller strokes it). */
 export function traceSmoothPath(ctx, points) {
   if (points.length < 2) return;
   ctx.moveTo(points[0].x, points[0].y);

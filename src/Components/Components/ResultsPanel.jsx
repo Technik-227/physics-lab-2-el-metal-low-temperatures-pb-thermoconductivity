@@ -36,7 +36,6 @@ const smallBtn = { ...btnStyle("secondary"), fontSize: 11, padding: "5px 10px" }
 
 export function ResultsPanel({ L, runs, activeRunIndex = 0, onSwitchRun }) {
   const run = runs[activeRunIndex] || runs[0];
-  // Same shared units as the charts, so table and plots always agree.
   const resistanceScale = useMemo(() => getResistanceScale(runs), [runs]);
   const resistivityScale = useMemo(() => getResistivityScale(runs), [runs]);
   const powerScale = useMemo(() => getPowerScale(runs), [runs]);
@@ -44,7 +43,7 @@ export function ResultsPanel({ L, runs, activeRunIndex = 0, onSwitchRun }) {
   const tableLabel = L.tableLabel || "Table";
 
   const columns = [
-    { key: "temperatureK", header: "T", unit: "K", color: T.textPri, fmt: (p) => fmtNum(p.temperatureK, 3) },
+    { key: "temperatureK", header: "T", unit: "K", color: T.textPri, fmt: (p) => fmtNum(p.temperatureK, 1) },
     {
       key: "resistanceOhm",
       header: "R",
@@ -70,7 +69,7 @@ export function ResultsPanel({ L, runs, activeRunIndex = 0, onSwitchRun }) {
     <section style={{ ...S.results, overflowY: "hidden" }}>
       <div style={S.secTitle}>{L.secMeasurements}</div>
 
-      {/* Table 1 … Table 5 */}
+      {/* Table 1 … Table 7 (one per run) */}
       <div role="tablist" style={{ display: "flex", gap: 4, marginTop: 8, flexWrap: "wrap" }}>
         {runs.map((r, i) => {
           const selected = i === activeRunIndex;
@@ -111,7 +110,7 @@ export function ResultsPanel({ L, runs, activeRunIndex = 0, onSwitchRun }) {
             : `${tableLabel} ${activeRunIndex + 1} is empty. Record a point or start a sweep to fill it.`}
         </p>
       ) : (
-        <div style={{ overflowY: "auto", flex: 1, minHeight: 0, marginTop: 8 }}>
+        <div style={{ overflowY: "auto", flex: 1, minHeight: 0, maxHeight: 360, marginTop: 8 }}>
           <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontFamily: T.mono, fontSize: 11 }}>
             <thead style={{ position: "sticky", top: 0, background: T.panel, zIndex: 1 }}>
               <tr>

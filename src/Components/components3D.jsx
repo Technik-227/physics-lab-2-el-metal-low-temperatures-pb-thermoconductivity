@@ -80,6 +80,8 @@ import {
   formatTick,
   seriesOffsetPx,
   traceSmoothPath,
+  markerRadius,
+  RHO_EMPTY_Y_MAX,
 } from "./chartUtils";
 
 function hlt(baseMat, active) {
@@ -158,8 +160,7 @@ function LabBench() {
   );
 }
 
-// The applied field is now a fixed, always-on constant (10 µA) rather than a
-// variable current, so the coil is rendered as permanently energized.
+// The coil glows whenever the solenoid supply delivers a current.
 function SolenoidCoil({ position, energized = true, highlighted = false }) {
   const geometry = useMemo(() => {
     const segmentsPerTurn = 14;
@@ -188,7 +189,7 @@ function SolenoidCoil({ position, energized = true, highlighted = false }) {
   );
 }
 
-export function ThermalCryostat({ highlighted = false }) {
+export function ThermalCryostat({ highlighted = false, solenoidEnergized = false }) {
   const jacketMat = hlt(MAT_FROSTED_STEEL, highlighted);
 
   return (
@@ -227,10 +228,8 @@ export function ThermalCryostat({ highlighted = false }) {
         <meshStandardMaterial {...MAT_GOLD_LEAD} />
       </mesh>
 
-      {/* Superconducting solenoid, wound inside the neck bore. The applied
-          field is now a fixed 10 µA constant, so the coil is always shown
-          energized. */}
-      <SolenoidCoil position={[0, SOLENOID_CENTER_Y, 0]} energized highlighted={highlighted} />
+      {/* Superconducting solenoid, wound inside the neck bore (energized when I > 0). */}
+      <SolenoidCoil position={[0, SOLENOID_CENTER_Y, 0]} energized={solenoidEnergized} highlighted={highlighted} />
 
       <HollowRing
         position={[0, NECK_TOP_Y, 0]}
@@ -556,15 +555,10 @@ function useBenchWirePoints({ v727Pos, v734Pos, v238Pos }) {
   }, [v727Pos, v734Pos, v238Pos]);
 }
 
-// ── Laptop: live ρ(T) readout on the bench ───────────────────────────────
-// The canvas texture mirrors the right-hand sidebar chart: same dark theme, same axes
-// (0 … 300 K), same nice-number ticks, same unit (mΩ·cm), the same spline through the
-// registered points and the same 8 run colours. No reference curves or Tc guides.
-
 const SCREEN_TEX_W = 768;
 const SCREEN_TEX_H = 452;
 const EMPTY_RUNS = [];
-const SCR_JITTER_PX = 2.2; // texture pixels between overlapping runs
+const SCR_JITTER_PX = 2.2;
 
 function drawRunLegend(ctx, runs, rightX, baseY) {
   ctx.font = "600 12px monospace";
@@ -584,8 +578,6 @@ function drawRunLegend(ctx, runs, rightX, baseY) {
   ctx.textAlign = "left";
 }
 
-// Frame for the graph: grid, L-shaped axes, outward major + minor ticks, tick labels and
-// axis titles ("T, K" and "ρ, unit") on the dark paper.
 function drawPanelFrame(ctx, box, { xMin, xMax, xTicks, range, unit }) {
   const { x0, y0, w, h } = box;
   const padL = 72;
@@ -595,12 +587,11 @@ function drawPanelFrame(ctx, box, { xMin, xMax, xTicks, range, unit }) {
   const px0 = x0 + padL;
   const px1 = x0 + w - padR;
   const py0 = y0 + padT;
-  const py1 = y0 + h - padB; // bottom of the plot (NOT necessarily value 0)
+  const py1 = y0 + h - padB;
   const plotX = (t) => px0 + ((t - xMin) / (xMax - xMin)) * (px1 - px0);
   const plotY = (v) => py1 - ((v - range.min) / (range.max - range.min)) * (py1 - py0);
   const xStep = xTicks.length > 1 ? xTicks[1] - xTicks[0] : 1;
 
-  // grid
   ctx.lineWidth = 1;
   ctx.strokeStyle = C.grid;
   range.ticks.forEach((v) => {
@@ -618,7 +609,6 @@ function drawPanelFrame(ctx, box, { xMin, xMax, xTicks, range, unit }) {
       ctx.stroke();
     });
 
-  // ticks (outward): major + minor
   ctx.strokeStyle = C.axis;
   ctx.lineWidth = 1.3;
   ctx.beginPath();
@@ -646,7 +636,6 @@ function drawPanelFrame(ctx, box, { xMin, xMax, xTicks, range, unit }) {
   });
   ctx.stroke();
 
-  // tick labels (plain numbers; units live in the axis titles)
   ctx.fillStyle = C.textMuted;
   ctx.font = "12px monospace";
   ctx.textAlign = "right";
@@ -692,17 +681,17 @@ function strokeSmooth(ctx, pts, color, width = 2) {
 }
 
 // Circle = resistive point, diamond = zero-resistance (superconducting) point.
-function drawRunMarker(ctx, run, pt, sc) {
+function drawRunMarker(ctx, run, pt, sc, r = 3.6) {
   ctx.beginPath();
   if (sc) {
-    const d = 5;
+    const d = r * 1.4;
     ctx.moveTo(pt.x, pt.y - d);
     ctx.lineTo(pt.x + d, pt.y);
     ctx.lineTo(pt.x, pt.y + d);
     ctx.lineTo(pt.x - d, pt.y);
     ctx.closePath();
   } else {
-    ctx.arc(pt.x, pt.y, 3.6, 0, Math.PI * 2);
+    ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
   }
   ctx.fillStyle = run.color;
   ctx.fill();
@@ -717,7 +706,7 @@ function drawRunMarker(ctx, run, pt, sc) {
 function drawResistivityPanel(ctx, box, runs) {
   const scale = getResistivityScale(runs);
   const { series, maxValue } = buildSeries(runs, pointResistivityOhmCm, scale.factor);
-  const range = niceRange(0, series.length ? maxValue : 1000, 7, { padBottom: 0.05, tickMin: 0 });
+  const range = niceRange(0, series.length ? maxValue : RHO_EMPTY_Y_MAX, 7, { padBottom: 0.05, tickMin: 0 });
   const f = drawPanelFrame(ctx, box, {
     xMin: RT_X_MIN_K,
     xMax: RT_X_MAX_K,
@@ -739,7 +728,8 @@ function drawResistivityPanel(ctx, box, runs) {
     const off = seriesOffsetPx(si, series.length, SCR_JITTER_PX);
     const pts = points.map((p) => ({ x: f.plotX(p.t), y: f.plotY(p.v) + off, sc: p.sc }));
     strokeSmooth(ctx, pts, run.color, 2);
-    pts.forEach((q) => drawRunMarker(ctx, run, q, q.sc));
+    const r = markerRadius(pts.length, 3.6, 1.7);
+    pts.forEach((q) => drawRunMarker(ctx, run, q, q.sc, r));
   });
   ctx.lineWidth = 1;
 
@@ -753,14 +743,14 @@ function drawResistivityPanel(ctx, box, runs) {
 }
 
 function drawLaptopScreen(ctx, w, h, runs) {
-  ctx.fillStyle = C.paper; // deep charcoal scientific background
+  ctx.fillStyle = C.paper;
   ctx.fillRect(0, 0, w, h);
 
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
   ctx.fillStyle = C.text;
   ctx.font = "600 15px monospace";
-  ctx.fillText("ρ(T)  —  HTSC series", 12, 20);
+  ctx.fillText("ρ(T)  0–300 K", 12, 20);
   drawRunLegend(ctx, runs, w - 12, 20);
 
   // Single full-height graph panel for ρ(T)
@@ -774,6 +764,8 @@ function LaptopScreenTexture({ width, height, runs }) {
 
   useEffect(() => {
     texture.anisotropy = 8; // keeps tick labels readable at oblique camera angles
+    texture.colorSpace = THREE.SRGBColorSpace; // keeps the 7 palette colours true on the screen
+    texture.needsUpdate = true;
   }, [texture]);
 
   useFrame(() => {
@@ -965,6 +957,7 @@ export function ThermalConductivityApparatus({
   highlightedPart = null,
   readouts = {},
   runs = [],
+  solenoidCurrentA = 0,
 }) {
   const is = (name) => highlightedPart === name;
 
@@ -978,7 +971,7 @@ export function ThermalConductivityApparatus({
     <group>
       <LabBench />
 
-      <ThermalCryostat highlighted={is("Cryostat")} />
+      <ThermalCryostat highlighted={is("Cryostat")} solenoidEnergized={solenoidCurrentA > 0} />
       <SampleAssembly gradientHeaterOn={gradientHeaterOn} breakawayHeaterOn={breakawayHeaterOn} highlighted={highlightedPart} />
 
       <InstrumentBox
@@ -1014,7 +1007,7 @@ export function ThermalConductivityApparatus({
         highlighted={is("V238")}
       />
 
-      {/* Desktop laptop mirroring the ρ(T) sidebar chart (all 5 runs) */}
+      {/* Desktop laptop mirroring the ρ(T) sidebar chart (all 7 runs) */}
       <Laptop runs={runs} />
 
       {/* Fan-out wires from single central tube exit to each laboratory bench instrument */}

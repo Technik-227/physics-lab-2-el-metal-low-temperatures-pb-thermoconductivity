@@ -13,9 +13,10 @@ import {
   formatTick,
   smoothPathD,
   seriesOffsetPx,
+  markerRadius,
+  RHO_EMPTY_Y_MAX,
 } from "../chartUtils";
 
-// ── geometry ──────────────────────────────────────────────────────────────
 const WIDTH = 480;
 const HEIGHT = 340;
 const MARGIN = { top: 16, right: 20, bottom: 46, left: 62 };
@@ -25,15 +26,12 @@ const Y0 = MARGIN.top;
 const Y1 = HEIGHT - MARGIN.bottom;
 const INNER_W = X1 - X0;
 const INNER_H = Y1 - Y0;
-const HIT_RADIUS = 14; // px in viewBox units
-const EMPTY_Y_MAX = 1000; // axis shown before any data exists (matches the reference figure)
+const HIT_RADIUS = 14;
 
 const MONO = T.mono || "monospace";
 
-// ── marker shapes ─────────────────────────────────────────────────────────
-// Circle = resistive point (ρ > 0). Diamond = zero-resistance point (superconducting, ρ = 0).
-function Marker({ x, y, color, sc, hot = false }) {
-  const r = hot ? 5 : 3.4;
+function Marker({ x, y, color, sc, hot = false, base = 3.4 }) {
+  const r = hot ? 5 : base;
   if (sc) {
     const d = r * 1.35;
     return (
@@ -48,7 +46,6 @@ function Marker({ x, y, color, sc, hot = false }) {
   return <circle cx={x} cy={y} r={r} fill={color} stroke={C.marker} strokeWidth={1} />;
 }
 
-// Grid, axes, outward major + minor ticks, tick labels and axis titles on the dark paper.
 function ChartFrame({ range, x, y, unit }) {
   const xStep = RT_X_TICKS[1] - RT_X_TICKS[0];
   const xMinor = RT_X_TICKS.slice(0, -1).map((t) => t + xStep / 2);
@@ -104,7 +101,7 @@ function ChartFrame({ range, x, y, unit }) {
   );
 }
 
-function Tooltip({ hit, unit, rhoFactor }) {
+function Tooltip({ hit, unit }) {
   const { run, p, x, y } = hit;
   const power = formatPower(p.power, 3);
   const flipX = x > WIDTH * 0.58;
@@ -151,9 +148,6 @@ function Tooltip({ hit, unit, rhoFactor }) {
   );
 }
 
-// ── ρ(T) plot ──────────────────────────────────────────────────────────────
-// ρ = R · A/L. One unit (mΩ·cm by default) is shared by every visible run. Only measured
-// points and the spline through them are drawn - no reference curves or Tc guides.
 function ResistivityPlot({ runs, activeRunIndex }) {
   const svgRef = useRef(null);
   const [hit, setHit] = useState(null);
@@ -163,16 +157,14 @@ function ResistivityPlot({ runs, activeRunIndex }) {
     () => buildSeries(runs, pointResistivityOhmCm, scale.factor),
     [runs, scale.factor],
   );
-  // Anchored at 0 with a thin bottom pad so the ρ = 0 branch stays visible above the x axis.
   const range = useMemo(
-    () => niceRange(0, series.length ? maxValue : EMPTY_Y_MAX, 6, { padBottom: 0.04, tickMin: 0 }),
+    () => niceRange(0, series.length ? maxValue : RHO_EMPTY_Y_MAX, 6, { padBottom: 0.04, tickMin: 0 }),
     [series.length, maxValue],
   );
 
   const x = (t) => X0 + ((t - RT_X_MIN_K) / (RT_X_MAX_K - RT_X_MIN_K)) * INNER_W;
   const y = (v) => Y0 + INNER_H - ((v - range.min) / (range.max - range.min)) * INNER_H;
 
-  // Screen-space geometry, active run drawn last (on top).
   const plotted = useMemo(() => {
     const list = series.map(({ run, points }, si) => {
       const off = seriesOffsetPx(si, series.length);
@@ -243,14 +235,14 @@ function ResistivityPlot({ runs, activeRunIndex }) {
               />
             )}
             {pts.map((q) => (
-              <Marker key={`${run.id}-${q.p.id}`} x={q.x} y={q.y} color={run.color} sc={q.p.sc} />
+              <Marker key={`${run.id}-${q.p.id}`} x={q.x} y={q.y} color={run.color} sc={q.p.sc} base={markerRadius(pts.length)} />
             ))}
           </g>
         ))}
 
         {hit && <Marker x={hit.x} y={hit.y} color={hit.run.color} sc={hit.p.sc} hot />}
       </svg>
-      {hit && <Tooltip hit={hit} unit={scale.unit} rhoFactor={scale.factor} />}
+      {hit && <Tooltip hit={hit} unit={scale.unit} />}
     </div>
   );
 }
@@ -317,7 +309,6 @@ function ShapeKey({ diamond = false, label }) {
   );
 }
 
-/** Sidebar panel: run legend + dark ρ(T) multicurve chart. */
 export function ResistivityChart({ L, runs, activeRunIndex = 0, onToggleRun }) {
   const hasAnyData = runs.some((r) => r.points.length > 0);
 
@@ -343,5 +334,4 @@ export function ResistivityChart({ L, runs, activeRunIndex = 0, onToggleRun }) {
   );
 }
 
-// Backwards-compatible name used by the previous Main.jsx.
 export const RTChart = ResistivityChart;

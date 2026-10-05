@@ -1,25 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { T, S, btnStyle } from "../styles";
-<<<<<<< HEAD
-import { formatResistance, formatPower, formatResistivityIn, resistivityUnitFor } from "../units";
-import { resistivityOhmCm } from "../physicsEngine";
-=======
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 import {
   PHASE,
   T_MIN_K,
   T_MAX_K,
-<<<<<<< HEAD
-  GRADIENT_HEATER_MIN_TEMP_K,
-  GRADIENT_HEATER_MAX_TEMP_K,
+  GRADIENT_TEMP_MIN_K,
+  GRADIENT_TEMP_MAX_K,
   BREAKAWAY_HEATER_TEMP_K,
-  APPLIED_SOLENOID_CURRENT_UA,
-=======
-  MAX_GRADIENT_POWER_MW,
-  MAX_BREAKAWAY_POWER_MW,
   MAX_SOLENOID_CURRENT_A,
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 } from "../constants";
+import { formatPower, formatResistance, resistivityUnitFor, formatResistivityIn } from "../units";
 
 function useLiveSlider(field, value, onCommit, onBeginDrag, onEndDrag) {
   const [local, setLocal] = useState(value);
@@ -115,55 +105,27 @@ function Toggle({ on, onChange, activeColor = T.accent2, disabled = false }) {
   );
 }
 
-<<<<<<< HEAD
 function StaticValueBadge({ value }) {
   return (
-    <div
+    <span
       style={{
         alignSelf: "flex-start",
         fontFamily: T.mono,
-        fontSize: 13,
-        fontWeight: 700,
-        color: T.textPri,
+        fontSize: 12,
+        color: T.textMut,
         background: T.input,
         border: `1px solid ${T.borderMid}`,
-        borderRadius: 6,
-        padding: "6px 12px",
+        borderRadius: 4,
+        padding: "3px 8px",
       }}
     >
       {value}
-    </div>
+    </span>
   );
 }
 
-function GradientHeaterControl({
-  label,
-  on,
-  onToggle,
-  tempK,
-  onTempChange,
-  minK = GRADIENT_HEATER_MIN_TEMP_K,
-  maxK = GRADIENT_HEATER_MAX_TEMP_K,
-=======
-function HeaterControl({
-  label,
-  field,
-  on,
-  onToggle,
-  powerMW,
-  onPowerChange,
-  maxMW,
-  unit = "mW",
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
-  disabled = false,
-  onBeginDrag,
-  onEndDrag,
-}) {
-<<<<<<< HEAD
+function GradientHeaterControl({ label, on, onToggle, tempK, onTempChange, minK, maxK, disabled = false, onBeginDrag, onEndDrag }) {
   const [localTemp, sliderProps] = useLiveSlider("gradientTempK", tempK, onTempChange, onBeginDrag, onEndDrag);
-=======
-  const [localPower, sliderProps] = useLiveSlider(field, powerMW, onPowerChange, onBeginDrag, onEndDrag);
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, opacity: disabled ? 0.5 : 1 }}>
@@ -176,14 +138,14 @@ function HeaterControl({
           type="range"
           min={minK}
           max={maxK}
-          step={0.5}
+          step={1}
           value={localTemp}
           disabled={!on || disabled}
           {...sliderProps}
           style={{ flex: 1 }}
         />
         <span style={{ fontFamily: T.mono, fontSize: 12, color: T.textMut, width: 56, textAlign: "right" }}>
-          {localTemp.toFixed(1)} K
+          {localTemp.toFixed(0)} K
         </span>
       </div>
     </div>
@@ -214,8 +176,8 @@ function LiveStat({ label, value, unit, accentColor }) {
   );
 }
 
-// Chips that choose which run (Table 1–5) receives newly recorded points.
-function RunSelector({ runs, activeRunIndex, onSwitchRun }) {
+// Chips (1 … 7) that choose which run receives newly recorded points and the next sweep.
+function RunSelector({ runs, activeRunIndex, onSwitchRun, disabled = false }) {
   return (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {runs.map((run, i) => {
@@ -225,6 +187,7 @@ function RunSelector({ runs, activeRunIndex, onSwitchRun }) {
             key={run.id}
             type="button"
             aria-pressed={selected}
+            disabled={disabled}
             onClick={() => onSwitchRun(i)}
             title={`${run.name} — ${run.points.length} point(s)`}
             style={{
@@ -235,7 +198,8 @@ function RunSelector({ runs, activeRunIndex, onSwitchRun }) {
               borderRadius: 12,
               fontSize: 11,
               fontFamily: T.mono,
-              cursor: "pointer",
+              cursor: disabled ? "default" : "pointer",
+              opacity: disabled && !selected ? 0.5 : 1,
               color: selected ? T.textPri : T.textMut,
               background: selected ? `${run.color}22` : T.input,
               border: `${selected ? 1.5 : 1}px solid ${selected ? run.color : T.borderMid}`,
@@ -262,47 +226,31 @@ export function ControlPanel({
   onSetGradientHeater,
   breakawayHeaterOn,
   onSetBreakawayHeater,
+  solenoidCurrentA,
+  onSetSolenoidCurrent,
   fieldOe,
   criticalFieldOe,
   isSuperconducting,
   deltaTK,
-<<<<<<< HEAD
+  powerW,
   resistanceOhm,
-  powerW = 0,
-  overload = false,
+  rhoOhmCm,
+  overload,
   sweepProgress = 0,
   runs,
-  activeRunIndex = 0,
+  activeRunIndex,
   onSwitchRun,
-  onClearRun,
-  onClearAllRuns,
-=======
-  lambdaWmK,
-  sweepProgress = 0,
-  dataset,
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
   onStartSweep,
   onStop,
   onReset,
   onRecordPoint,
-<<<<<<< HEAD
-=======
-  onClearDataset,
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
+  onClearRun,
+  onClearAllRuns,
   onBeginDrag,
   onEndDrag,
 }) {
   const isSweeping = phase === PHASE.SWEEPING;
   const isOffline = connectionStatus !== "open";
-<<<<<<< HEAD
-  const activeRun = runs[activeRunIndex] || runs[0];
-  const runsWithData = runs.filter((r) => r.points.length > 0).length;
-  const resistance = formatResistance(resistanceOhm);
-  const rhoScale = resistivityUnitFor(resistivityOhmCm(resistanceOhm));
-  const rho = formatResistivityIn(resistivityOhmCm(resistanceOhm), rhoScale);
-  const power = formatPower(powerW);
-=======
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 
   const [localTargetTemp, tempSliderProps] = useLiveSlider(
     "targetTemperatureK",
@@ -311,15 +259,6 @@ export function ControlPanel({
     onBeginDrag,
     onEndDrag,
   );
-<<<<<<< HEAD
-
-  return (
-    <aside
-      // Default width raised from 260 px: overrides whatever S.sidebar sets.
-      style={{ ...S.sidebar, width: 340, minWidth: 320, maxWidth: 360, flex: "0 0 340px", boxSizing: "border-box" }}
-      className="lab-sidebar"
-    >
-=======
 
   const [localSolenoidCurrent, currentSliderProps] = useLiveSlider(
     "solenoidCurrentA",
@@ -329,9 +268,16 @@ export function ControlPanel({
     onEndDrag,
   );
 
+  const activeRun = runs[activeRunIndex] || runs[0];
+  const runsWithData = runs.reduce((n, r) => n + (r.points.length > 0 ? 1 : 0), 0);
+
+  const power = formatPower(powerW);
+  const resistance = formatResistance(resistanceOhm);
+  const rhoScale = resistivityUnitFor(rhoOhmCm);
+  const rho = formatResistivityIn(rhoOhmCm, rhoScale);
+
   return (
     <aside style={S.sidebar} className="lab-sidebar">
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
       <div
         style={{
           alignSelf: "flex-start",
@@ -351,15 +297,13 @@ export function ControlPanel({
       {/* ── Cryostat / target temperature ── */}
       <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={S.secTitle}>{L.secCryostat}</div>
-        <ParamRow label={`${L.labelBaseTemp} — ${localTargetTemp.toFixed(2)} K${isSweeping ? " (locked)" : ""}`}>
-          {/* Locked once the sweep starts: the target setpoint must stay
-              pinned to whatever was configured beforehand and never follow
-              the sweep's live position. */}
+        <ParamRow label={`${L.labelBaseTemp} — ${localTargetTemp.toFixed(0)} K${isSweeping ? " (locked)" : ""}`}>
+          {/* Locked once the sweep starts: the sweep owns the setpoint. */}
           <input
             type="range"
             min={T_MIN_K}
             max={T_MAX_K}
-            step={0.5}
+            step={1}
             value={localTargetTemp}
             disabled={isSweeping}
             {...tempSliderProps}
@@ -372,67 +316,28 @@ export function ControlPanel({
         <div style={S.secTitle}>{L.secHeaters}</div>
         <GradientHeaterControl
           label={L.labelGradientHeater}
-          field="gradientPowerMW"
           on={gradientHeaterOn}
           onToggle={(on) => onSetGradientHeater(on, undefined)}
-<<<<<<< HEAD
           tempK={gradientTempK}
           onTempChange={(v) => onSetGradientHeater(undefined, v)}
-=======
-          powerMW={gradientPowerMW}
-          onPowerChange={(v) => onSetGradientHeater(undefined, v)}
-          maxMW={MAX_GRADIENT_POWER_MW}
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
+          minK={GRADIENT_TEMP_MIN_K}
+          maxK={GRADIENT_TEMP_MAX_K}
           onBeginDrag={onBeginDrag}
           onEndDrag={onEndDrag}
         />
         <BreakawayHeaterControl
           label={L.labelBreakawayHeater}
-          field="breakawayPowerMW"
           on={breakawayHeaterOn}
-<<<<<<< HEAD
           onToggle={(on) => onSetBreakawayHeater(on)}
-=======
-          onToggle={(on) => onSetBreakawayHeater(on, undefined)}
-          powerMW={breakawayPowerMW}
-          onPowerChange={(v) => onSetBreakawayHeater(undefined, v)}
-          maxMW={MAX_BREAKAWAY_POWER_MW}
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
           disabled={isSweeping}
-          onBeginDrag={onBeginDrag}
-          onEndDrag={onEndDrag}
         />
       </div>
 
       {/* ── Applied field ── */}
       <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
-<<<<<<< HEAD
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={S.secTitle}>{L.secField}</div>
-          <span
-            style={{
-              fontSize: 9,
-              fontWeight: 700,
-              letterSpacing: "0.06em",
-              textTransform: "uppercase",
-              color: T.accent,
-              background: "rgba(74,158,255,0.15)",
-              padding: "2px 7px",
-              borderRadius: 4,
-            }}
-          >
-            {L.solenoidEnergized || "Coil energized"}
-          </span>
-        </div>
-        {/* The applied field is now a fixed constant, not user-adjustable. */}
-        <ParamRow label={L.labelSolenoidCurrent}>
-          <StaticValueBadge value={`${APPLIED_SOLENOID_CURRENT_UA.toFixed(1)} µA`} />
-=======
         <div style={S.secTitle}>{L.secField}</div>
         <ParamRow label={`${L.labelSolenoidCurrent} — ${localSolenoidCurrent.toFixed(2)} A`}>
-          {/* Deliberately live during a sweep: the field is an independent
-              axis of the measurement, and the server now applies it on the
-              next tick without interrupting the ramp. */}
+          {/* Deliberately live during a sweep: the field is an independent axis. */}
           <input
             type="range"
             min={0}
@@ -441,7 +346,6 @@ export function ControlPanel({
             value={localSolenoidCurrent}
             {...currentSliderProps}
           />
->>>>>>> fed6e26 (fixed mismatch in front and back end communication)
         </ParamRow>
       </div>
 
@@ -467,11 +371,11 @@ export function ControlPanel({
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={S.secTitle}>{L.secLive}</div>
         <div style={S.liveGrid}>
-          <LiveStat label={L.liveTemp} value={temperatureK.toFixed(3)} accentColor={T.accent} />
-          <LiveStat label={L.liveTarget} value={targetTemperatureK.toFixed(2)} accentColor={T.textMut} />
-          <LiveStat label={L.liveField} value={fieldOe.toFixed(2)} accentColor={T.accent2} />
-          <LiveStat label={L.liveCriticalField} value={criticalFieldOe.toFixed(1)} accentColor={T.textMut} />
-          <LiveStat label={L.liveDeltaT} value={deltaTK.toFixed(4)} accentColor={T.textPri} />
+          <LiveStat label={L.liveTemp} value={temperatureK.toFixed(2)} unit="K" accentColor={T.accent} />
+          <LiveStat label={L.liveTarget} value={targetTemperatureK.toFixed(1)} unit="K" accentColor={T.textMut} />
+          <LiveStat label={L.liveField} value={fieldOe.toFixed(2)} unit="Oe" accentColor={T.accent2} />
+          <LiveStat label={L.liveCriticalField} value={criticalFieldOe.toFixed(1)} unit="Oe" accentColor={T.textMut} />
+          <LiveStat label={L.liveDeltaT} value={deltaTK.toFixed(4)} unit="K" accentColor={T.textPri} />
           <LiveStat label={L.livePower || "P"} value={power.value} unit={power.unit} accentColor={T.textPri} />
           <LiveStat
             label={L.liveResistance || "R"}
@@ -502,7 +406,7 @@ export function ControlPanel({
           {isSuperconducting ? L.stateSC : L.stateN}
         </div>
         <ParamRow label={`${L.labelRecordInto || "Record into"} — ${activeRun.name}`}>
-          <RunSelector runs={runs} activeRunIndex={activeRunIndex} onSwitchRun={onSwitchRun} />
+          <RunSelector runs={runs} activeRunIndex={activeRunIndex} onSwitchRun={onSwitchRun} disabled={isSweeping} />
         </ParamRow>
         <button style={btnStyle("record")} onClick={onRecordPoint}>
           {L.btnRecordPoint}

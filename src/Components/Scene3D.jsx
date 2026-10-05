@@ -10,6 +10,7 @@ export function Scene3D({
   highlightedPart = null,
   readouts = {},
   runs = [],
+  solenoidCurrentA = 0,
 }) {
   return (
     <>
@@ -34,7 +35,7 @@ export function Scene3D({
       <Environment preset="warehouse" />
 
       {/* ── Cryostat + neck solenoid + N2 screen + sample block + heaters +
-           instrumentation + desktop laptop (live ρ(T) mirror of all 5 runs) ── */}
+           instrumentation + desktop laptop (live ρ(T) mirror of all 7 runs) ── */}
       <ThermalConductivityApparatus
         phase={phase}
         gradientHeaterOn={gradientHeaterOn}
@@ -42,6 +43,7 @@ export function Scene3D({
         highlightedPart={highlightedPart}
         readouts={readouts}
         runs={runs}
+        solenoidCurrentA={solenoidCurrentA}
       />
     </>
   );

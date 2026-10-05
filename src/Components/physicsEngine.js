@@ -2,7 +2,13 @@ import {
   HC0_OE,
   SAMPLES,
   SAMPLE_CROSS_SECTION_M2,
+  SAMPLE_RADIUS_CM,
   TAP_GAP_M,
+  TAP_GAP_CM,
+  T_MIN_K,
+  T_STEP_K,
+  TOTAL_POINTS,
+  TRANSITION_WIDTH_K,
   BREAKAWAY_HEATER_TEMP_K,
   APPLIED_SOLENOID_CURRENT_A,
   SOLENOID_OE_PER_A,
@@ -20,11 +26,6 @@ import {
 // ── helpers ──────────────────────────────────────────────────────────────
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const firstFinite = (...vals) => vals.find(isNum);
-
-function smoothstep(t) {
-  const c = Math.min(1, Math.max(0, t));
-  return c * c * (3 - 2 * c);
-}
 
 export function sampleParams(sampleIndex = 0) {
   const i = Number.isInteger(sampleIndex) && sampleIndex >= 0 && sampleIndex < SAMPLES.length ? sampleIndex : 0;
@@ -49,16 +50,6 @@ export function zeroResistanceTemperatureK(fieldOe = 0, sampleIndex = 0) {
   return sampleParams(sampleIndex).tc0 * fieldScale(fieldOe);
 }
 
-/** Onset temperature of the resistive drop (top of the transition) in field H. */
-export function onsetTemperatureK(fieldOe = 0, sampleIndex = 0) {
-  return sampleParams(sampleIndex).tp * fieldScale(fieldOe);
-}
-
-/** Kept under its old name: the transition (zero-resistance) temperature Tc(H). */
-export function transitionTemperatureK(fieldOe = 0, sampleIndex = 0) {
-  return zeroResistanceTemperatureK(fieldOe, sampleIndex);
-}
-
 /** Hc(T) = Hc0 (1 - (T/Tc)^2) below the sample's Tc, 0 otherwise. */
 export function criticalFieldOe(tK, sampleIndex = 0) {
   const tc0 = sampleParams(sampleIndex).tc0;
@@ -67,31 +58,46 @@ export function criticalFieldOe(tK, sampleIndex = 0) {
   return Math.max(0, HC0_OE * (1 - r * r));
 }
 
-/** Superconducting (zero-resistance) state: T < Tc(H). */
+/** Superconducting (zero-resistance) state: T <= Tc(H), consistent with rho(Tc) = 0. */
 export function isSuperconducting(fieldOe, tK, sampleIndex = 0) {
   const tc = zeroResistanceTemperatureK(fieldOe, sampleIndex);
-  return tc > 0 && tK < tc;
+  return tc > 0 && tK <= tc;
 }
 
-// ── Electrical resistivity rho(T) ────────────────────────────────────────
-/** Geometry factor A/L in cm  (R [Ω] × A/L [cm] = ρ [Ω·cm]). */
-export const GEOMETRY_FACTOR_CM = (SAMPLE_CROSS_SECTION_M2 * 1e4) / (TAP_GAP_M * 100);
+// ── Electrical resistivity rho(T) = R · A / l ─────────────────────────────
+// Sample dimensions in cm: A = pi r^2, l = tap separation.
+export const AREA_CM2 = Math.PI * SAMPLE_RADIUS_CM * SAMPLE_RADIUS_CM;
+/** Geometry factor A/l in cm  (R [Ω] × A/l [cm] = ρ [Ω·cm]). */
+export const GEOMETRY_FACTOR_CM = AREA_CM2 / TAP_GAP_CM;
 
-/** Converts a resistance between the taps to resistivity in Ω·cm. */
+/** Converts a resistance between the taps to resistivity in Ω·cm:  ρ = R · A / l. */
 export function resistivityOhmCm(resistanceOhm) {
   return resistanceOhm * GEOMETRY_FACTOR_CM;
 }
+export const computeRhoOhmCm = resistivityOhmCm;
 
 /** Converts a resistivity (Ω·cm) to the resistance between the taps. */
 export function resistanceFromResistivityOhm(rhoOhmCm) {
   return rhoOhmCm / GEOMETRY_FACTOR_CM;
 }
 
-/** Normal-state resistivity (Ω·cm): rho0 + a*T + b/T  (never 0). */
+/**
+ * High-Tc cuprate profile (any consistent resistivity unit):
+ *   rho = 0                                   for T <= Tc   (superconducting plateau)
+ *   rho = (rho_res + alpha*T) (1 - e^-(T-Tc)/w)   above Tc   (sharp drop + T-linear metal)
+ */
+export function modelHtscRho(tK, tcK, rhoResidual, alpha, width = TRANSITION_WIDTH_K) {
+  if (tcK > 0 && tK <= tcK) return 0;
+  const normal = rhoResidual + alpha * tK;
+  if (!(tcK > 0)) return normal;
+  return normal * (1 - Math.exp(-(tK - tcK) / Math.max(width, 0.25)));
+}
+
+/** Normal-state resistivity (Ω·cm): rho0 + a*T  (table is in mΩ·cm). */
 export function normalResistivityOhmCm(tK, sampleIndex = 0) {
   const s = sampleParams(sampleIndex);
-  const t = Math.max(isNum(tK) ? tK : 0, 1); // the b/T branch is not evaluated below 1 K
-  return (s.rho0 + s.a * t + s.b / t) * 1e-3; // table is in mΩ·cm
+  const t = Math.max(isNum(tK) ? tK : 0, 0);
+  return (s.rho0 + s.a * t) * 1e-3;
 }
 
 /** Normal-state resistivity in Ω·m (used by the Wiedemann-Franz term). */
@@ -105,19 +111,15 @@ export function normalResistanceOhm(tK, sampleIndex = 0) {
 }
 
 /**
- * Sample resistivity (Ω·cm): exactly 0 below Tc(H), the normal curve above the onset
- * temperature, and a smooth steep rise in between. Samples without a transition stay normal.
+ * Sample resistivity (Ω·cm): exactly 0 for T <= Tc(H), then the sharp drop into the
+ * T-linear normal branch. Samples without a transition stay normal.
  */
 export function sampleResistivityOhmCm(tK, fieldOe = 0, sampleIndex = 0) {
   const k = fieldScale(fieldOe);
   const s = sampleParams(sampleIndex);
-  const tc0 = s.tc0 * k;
-  const tp = s.tp * k;
-  const rn = normalResistivityOhmCm(tK, sampleIndex);
-  if (!(tc0 > 0) || !(tp > tc0)) return rn;
-  if (tK <= tc0) return 0;
-  if (tK >= tp) return rn;
-  return rn * smoothstep((tK - tc0) / (tp - tc0));
+  const tc = s.tc0 * k;
+  const t = isNum(tK) ? tK : 0;
+  return modelHtscRho(t, tc, s.rho0 * 1e-3, s.a * 1e-3, TRANSITION_WIDTH_K * k);
 }
 
 /** True when the resistance meter would be over its range (the point cannot be plotted). */
@@ -307,4 +309,103 @@ export function resolveMeasurement(raw, ctx = {}) {
     criticalFieldOe: useBackend && hcRaw !== undefined ? hcRaw : criticalFieldOe(t, idx),
     modelled: !useBackend,
   };
+}
+
+
+// ── Back-end protocol: "x:v1#v2#…#v100"  ->  "y:v1#v2#…#v100" ──────────────────────────
+/** The 100 sampled temperatures 0, 3, 6, …, 297 K. */
+export function buildTemperatureGrid() {
+  return Array.from({ length: TOTAL_POINTS }, (_, i) => T_MIN_K + i * T_STEP_K);
+}
+
+/** Outbound payload (front end -> Go): "x:0.0#3.0#6.0#…#297.0". */
+export function serializeXPoints(xArray) {
+  return "x:" + xArray.map((v) => v.toFixed(1)).join("#");
+}
+
+// Returns the text after "<key>:" of the first line that starts with it, or null.
+function channelBody(payload, key) {
+  if (typeof payload !== "string") return null;
+  for (const raw of payload.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith(key + ":")) return line.slice(key.length + 1);
+  }
+  return null;
+}
+
+function parseChannel(payload, key, count) {
+  const body = channelBody(payload, key);
+  if (body === null) return null;
+  const tokens = body.split("#");
+  if (tokens.length !== count) return null;
+  const out = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const tok = tokens[i].trim();
+    if (tok === "NaN" || tok === "nan" || tok === "+Inf" || tok === "-Inf" || tok === "Inf") {
+      out[i] = NaN; // instrument overload: keeps its slot, so the other points never shift
+      continue;
+    }
+    const v = tok === "" ? NaN : Number(tok);
+    if (Number.isNaN(v)) return null; // malformed -> reject the whole payload
+    out[i] = v;
+  }
+  return out;
+}
+
+/**
+ * Inbound payload (Go -> front end): "y:v1#…#v100" -> Float array of exactly 100 values.
+ * Atomic: any wrong length / malformed token yields [] (nothing is half-applied). "NaN"
+ * (meter overload) is kept in place as NaN so no step is dropped or shifted.
+ */
+export function parseYPayload(payloadString, count = TOTAL_POINTS) {
+  return parseChannel(payloadString, "y", count) || [];
+}
+
+/** Optional per-point channels of the same format: h_oe, p_w, dt_k (numbers) and state. */
+export function parseAuxPayload(aux, count = TOTAL_POINTS) {
+  const out = { h_oe: null, p_w: null, dt_k: null, state: null };
+  if (typeof aux !== "string") return out;
+  out.h_oe = parseChannel(aux, "h_oe", count);
+  out.p_w = parseChannel(aux, "p_w", count);
+  out.dt_k = parseChannel(aux, "dt_k", count);
+  const st = channelBody(aux, "state");
+  if (st !== null) {
+    const arr = st.split("#").map((s) => s.trim());
+    if (arr.length === count) out.state = arr;
+  }
+  return out;
+}
+
+/**
+ * Turns a parsed y payload (+ optional aux channels) into the 100 stored points of a run.
+ * Superconducting points are forced to exactly rho = 0.
+ */
+export function curvePointsFromBuffer(xs, ys, aux, ctx = {}) {
+  const idx = ctx.sampleIndex ?? 0;
+  const fallbackField = isNum(ctx.fieldOe) ? ctx.fieldOe : 0;
+  const stamp = ctx.idPrefix ?? "c";
+  return xs.map((t, i) => {
+    const raw = ys[i];
+    const field = aux?.h_oe && isNum(aux.h_oe[i]) ? aux.h_oe[i] : fallbackField;
+    const sc = aux?.state ? aux.state[i] === "SC" : isSuperconducting(field, t, idx);
+    const overload = !sc && !isNum(raw);
+    const rho = sc ? 0 : raw;
+    const lambda = thermalConductivityWmK(t, sc, idx, field);
+    const power = aux?.p_w && isNum(aux.p_w[i]) ? aux.p_w[i] : 0;
+    const dT = aux?.dt_k && isNum(aux.dt_k[i]) ? aux.dt_k[i] : 0;
+    return {
+      id: `${stamp}${i}`,
+      temperatureK: t,
+      fieldOe: field,
+      resistivityOhmCm: overload ? NaN : rho,
+      resistanceOhm: overload ? NaN : resistanceFromResistivityOhm(rho),
+      powerW: power,
+      deltaTK: dT,
+      lambdaWmK: lambda,
+      state: sc ? "SC" : "N",
+      overload,
+      resistanceEstimated: false,
+      source: "sweep",
+    };
+  });
 }
