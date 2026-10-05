@@ -27,6 +27,7 @@ export const EVT = {
   ERROR: "ERROR",
 };
 
+<<<<<<< HEAD
 // ── Temperature range ────────────────────────────────────────────────────
 // The sample series is a set of HTSC (Pr-doped YBCO-type) samples measured from
 // liquid-helium temperatures up to room temperature.
@@ -66,6 +67,19 @@ export const APPLIED_SOLENOID_CURRENT_A = APPLIED_SOLENOID_CURRENT_UA * 1e-6;
 // H = k_solenoid * I_solenoid. H is an independent variable set by the solenoid supply
 // and must NEVER collapse to 0 when the sample turns superconducting.
 export const SOLENOID_OE_PER_A = 1.0e4; // calibrated coil constant: 10 uA -> 0.10 Oe
+=======
+export const T_MIN_K = 2.0;
+export const T_MAX_K = 10.0;
+export const TC_K = 7.2;
+export const HC0_OE = 306.0;
+
+export const DEFAULT_SWEEP_STEP_K = 0.5;
+export const DEFAULT_SWEEP_DWELL_S = 2.5;
+
+export const MAX_GRADIENT_POWER_MW = 20;
+export const MAX_BREAKAWAY_POWER_MW = 45;
+export const MAX_SOLENOID_CURRENT_A = 1.0;
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 
 export const ECHO_HOLD_MS = 450;
 export const SWEEP_MODE = {
@@ -147,6 +161,7 @@ export const RENDER_ORDER = {
   NECK_JACKET: 1,
 };
 
+// ── 3D Materials ──
 export const MAT_N2_SHIELD = { color: "#d7dee6", metalness: 0.88, roughness: 0.18 };
 export const MAT_VACUUM_JACKET = {
   color: "#8fa3ad",
@@ -171,6 +186,7 @@ export const MAT_FROSTED_STEEL = { color: "#8a95a5", metalness: 0.7, roughness: 
 export const MAT_TERMINAL = { color: "#1e293b", metalness: 0.5, roughness: 0.3 };
 export const MAT_INSTRUMENT_CASE = { color: "#1f2937", metalness: 0.4, roughness: 0.5 };
 export const MAT_INSTRUMENT_FACE = { color: "#111827", metalness: 0.2, roughness: 0.8 };
+<<<<<<< HEAD
 export const MAT_GOLD_LEAD = { color: "#f59e0b", metalness: 0.9, roughness: 0.2 };
 export const MAT_BASE_WOOD = { color: "#2a1e11", metalness: 0.1, roughness: 0.75 };
 export const MAT_SOLENOID_COIL = { color: "#aeb6c2", metalness: 0.55, roughness: 0.5 };
@@ -251,3 +267,10 @@ export const RESISTANCE_UNIT_OHM = "Ω";
 export const RESISTANCE_UNIT_MOHM = "mΩ";
 export const RESISTANCE_UNIT_UOHM = "µΩ";
 export const RESISTANCE_UNIT_NOHM = "nΩ";
+=======
+export const MAT_GOLD_LEAD = { color: "#f59e0b" };
+export const MAT_BASE_WOOD = { color: "#2a1e11", metalness: 0.1, roughness: 0.75 };
+
+
+export const INSTR_DEPTH = 0.09;
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)

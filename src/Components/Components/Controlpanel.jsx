@@ -1,15 +1,24 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { T, S, btnStyle } from "../styles";
+<<<<<<< HEAD
 import { formatResistance, formatPower, formatResistivityIn, resistivityUnitFor } from "../units";
 import { resistivityOhmCm } from "../physicsEngine";
+=======
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 import {
   PHASE,
   T_MIN_K,
   T_MAX_K,
+<<<<<<< HEAD
   GRADIENT_HEATER_MIN_TEMP_K,
   GRADIENT_HEATER_MAX_TEMP_K,
   BREAKAWAY_HEATER_TEMP_K,
   APPLIED_SOLENOID_CURRENT_UA,
+=======
+  MAX_GRADIENT_POWER_MW,
+  MAX_BREAKAWAY_POWER_MW,
+  MAX_SOLENOID_CURRENT_A,
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 } from "../constants";
 
 function useLiveSlider(field, value, onCommit, onBeginDrag, onEndDrag) {
@@ -106,6 +115,7 @@ function Toggle({ on, onChange, activeColor = T.accent2, disabled = false }) {
   );
 }
 
+<<<<<<< HEAD
 function StaticValueBadge({ value }) {
   return (
     <div
@@ -134,11 +144,26 @@ function GradientHeaterControl({
   onTempChange,
   minK = GRADIENT_HEATER_MIN_TEMP_K,
   maxK = GRADIENT_HEATER_MAX_TEMP_K,
+=======
+function HeaterControl({
+  label,
+  field,
+  on,
+  onToggle,
+  powerMW,
+  onPowerChange,
+  maxMW,
+  unit = "mW",
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
   disabled = false,
   onBeginDrag,
   onEndDrag,
 }) {
+<<<<<<< HEAD
   const [localTemp, sliderProps] = useLiveSlider("gradientTempK", tempK, onTempChange, onBeginDrag, onEndDrag);
+=======
+  const [localPower, sliderProps] = useLiveSlider(field, powerMW, onPowerChange, onBeginDrag, onEndDrag);
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, opacity: disabled ? 0.5 : 1 }}>
@@ -241,6 +266,7 @@ export function ControlPanel({
   criticalFieldOe,
   isSuperconducting,
   deltaTK,
+<<<<<<< HEAD
   resistanceOhm,
   powerW = 0,
   overload = false,
@@ -250,21 +276,33 @@ export function ControlPanel({
   onSwitchRun,
   onClearRun,
   onClearAllRuns,
+=======
+  lambdaWmK,
+  sweepProgress = 0,
+  dataset,
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
   onStartSweep,
   onStop,
   onReset,
   onRecordPoint,
+<<<<<<< HEAD
+=======
+  onClearDataset,
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
   onBeginDrag,
   onEndDrag,
 }) {
   const isSweeping = phase === PHASE.SWEEPING;
   const isOffline = connectionStatus !== "open";
+<<<<<<< HEAD
   const activeRun = runs[activeRunIndex] || runs[0];
   const runsWithData = runs.filter((r) => r.points.length > 0).length;
   const resistance = formatResistance(resistanceOhm);
   const rhoScale = resistivityUnitFor(resistivityOhmCm(resistanceOhm));
   const rho = formatResistivityIn(resistivityOhmCm(resistanceOhm), rhoScale);
   const power = formatPower(powerW);
+=======
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 
   const [localTargetTemp, tempSliderProps] = useLiveSlider(
     "targetTemperatureK",
@@ -273,6 +311,7 @@ export function ControlPanel({
     onBeginDrag,
     onEndDrag,
   );
+<<<<<<< HEAD
 
   return (
     <aside
@@ -280,6 +319,19 @@ export function ControlPanel({
       style={{ ...S.sidebar, width: 340, minWidth: 320, maxWidth: 360, flex: "0 0 340px", boxSizing: "border-box" }}
       className="lab-sidebar"
     >
+=======
+
+  const [localSolenoidCurrent, currentSliderProps] = useLiveSlider(
+    "solenoidCurrentA",
+    solenoidCurrentA,
+    onSetSolenoidCurrent,
+    onBeginDrag,
+    onEndDrag,
+  );
+
+  return (
+    <aside style={S.sidebar} className="lab-sidebar">
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
       <div
         style={{
           alignSelf: "flex-start",
@@ -320,23 +372,41 @@ export function ControlPanel({
         <div style={S.secTitle}>{L.secHeaters}</div>
         <GradientHeaterControl
           label={L.labelGradientHeater}
+          field="gradientPowerMW"
           on={gradientHeaterOn}
           onToggle={(on) => onSetGradientHeater(on, undefined)}
+<<<<<<< HEAD
           tempK={gradientTempK}
           onTempChange={(v) => onSetGradientHeater(undefined, v)}
+=======
+          powerMW={gradientPowerMW}
+          onPowerChange={(v) => onSetGradientHeater(undefined, v)}
+          maxMW={MAX_GRADIENT_POWER_MW}
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
           onBeginDrag={onBeginDrag}
           onEndDrag={onEndDrag}
         />
         <BreakawayHeaterControl
           label={L.labelBreakawayHeater}
+          field="breakawayPowerMW"
           on={breakawayHeaterOn}
+<<<<<<< HEAD
           onToggle={(on) => onSetBreakawayHeater(on)}
+=======
+          onToggle={(on) => onSetBreakawayHeater(on, undefined)}
+          powerMW={breakawayPowerMW}
+          onPowerChange={(v) => onSetBreakawayHeater(undefined, v)}
+          maxMW={MAX_BREAKAWAY_POWER_MW}
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
           disabled={isSweeping}
+          onBeginDrag={onBeginDrag}
+          onEndDrag={onEndDrag}
         />
       </div>
 
       {/* ── Applied field ── */}
       <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
+<<<<<<< HEAD
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={S.secTitle}>{L.secField}</div>
           <span
@@ -357,6 +427,21 @@ export function ControlPanel({
         {/* The applied field is now a fixed constant, not user-adjustable. */}
         <ParamRow label={L.labelSolenoidCurrent}>
           <StaticValueBadge value={`${APPLIED_SOLENOID_CURRENT_UA.toFixed(1)} µA`} />
+=======
+        <div style={S.secTitle}>{L.secField}</div>
+        <ParamRow label={`${L.labelSolenoidCurrent} — ${localSolenoidCurrent.toFixed(2)} A`}>
+          {/* Deliberately live during a sweep: the field is an independent
+              axis of the measurement, and the server now applies it on the
+              next tick without interrupting the ramp. */}
+          <input
+            type="range"
+            min={0}
+            max={MAX_SOLENOID_CURRENT_A}
+            step={0.01}
+            value={localSolenoidCurrent}
+            {...currentSliderProps}
+          />
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
         </ParamRow>
       </div>
 

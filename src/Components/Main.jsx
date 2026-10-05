@@ -47,18 +47,26 @@ export default function ThermalConductivityLabMain() {
   const voltmeterV734mV = useThermalStore((s) => s.voltmeterV734mV);
   const voltmeterV238uV = useThermalStore((s) => s.voltmeterV238uV);
   const sweepProgress = useThermalStore((s) => s.sweepProgress);
+<<<<<<< HEAD
   const runs = useThermalStore((s) => s.runs);
   const activeRunIndex = useThermalStore((s) => s.activeRunIndex);
   const liveHistory = useThermalStore((s) => s.liveHistory);
+=======
+  const dataset = useThermalStore((s) => s.dataset);
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
 
   const setTargetTemperatureK = useThermalStore((s) => s.setTargetTemperatureK);
   const setGradientHeater = useThermalStore((s) => s.setGradientHeater);
   const setBreakawayHeater = useThermalStore((s) => s.setBreakawayHeater);
   const recordPoint = useThermalStore((s) => s.recordPoint);
+<<<<<<< HEAD
   const switchRun = useThermalStore((s) => s.switchRun);
   const clearRun = useThermalStore((s) => s.clearRun);
   const clearAllRuns = useThermalStore((s) => s.clearAllRuns);
   const toggleRunVisibility = useThermalStore((s) => s.toggleRunVisibility);
+=======
+  const clearDataset = useThermalStore((s) => s.clearDataset);
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
   const startSweep = useThermalStore((s) => s.startSweep);
   const stopSweep = useThermalStore((s) => s.stopSweep);
   const resetRun = useThermalStore((s) => s.resetRun);
@@ -120,14 +128,25 @@ export default function ThermalConductivityLabMain() {
           targetTemperatureK={targetTemperatureK}
           onSetBaseTemp={setTargetTemperatureK}
           gradientHeaterOn={gradientHeaterOn}
+<<<<<<< HEAD
           gradientTempK={gradientTempK}
           onSetGradientHeater={setGradientHeater}
           breakawayHeaterOn={breakawayHeaterOn}
           onSetBreakawayHeater={setBreakawayHeater}
+=======
+          gradientPowerMW={gradientPowerMW}
+          onSetGradientHeater={setGradientHeater}
+          breakawayHeaterOn={breakawayHeaterOn}
+          breakawayPowerMW={breakawayPowerMW}
+          onSetBreakawayHeater={setBreakawayHeater}
+          solenoidCurrentA={solenoidCurrentA}
+          onSetSolenoidCurrent={setSolenoidCurrentA}
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
           fieldOe={fieldOe}
           criticalFieldOe={criticalFieldOe}
           isSuperconducting={isSuperconducting}
           deltaTK={deltaTK}
+<<<<<<< HEAD
           resistanceOhm={resistanceOhm}
           powerW={powerW}
           overload={overload}
@@ -137,10 +156,19 @@ export default function ThermalConductivityLabMain() {
           onSwitchRun={switchRun}
           onClearRun={clearRun}
           onClearAllRuns={clearAllRuns}
+=======
+          lambdaWmK={lambdaWmK}
+          sweepProgress={sweepProgress}
+          dataset={dataset}
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
           onStartSweep={startSweep}
           onStop={stopSweep}
           onReset={resetRun}
           onRecordPoint={recordPoint}
+<<<<<<< HEAD
+=======
+          onClearDataset={clearDataset}
+>>>>>>> fed6e26 (fixed mismatch in front and back end communication)
           onBeginDrag={beginParamDrag}
           onEndDrag={endParamDrag}
         />
