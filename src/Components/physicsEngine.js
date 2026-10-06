@@ -8,7 +8,6 @@ import {
   T_MIN_K,
   T_STEP_K,
   TOTAL_POINTS,
-  TRANSITION_WIDTH_K,
   BREAKAWAY_HEATER_TEMP_K,
   APPLIED_SOLENOID_CURRENT_A,
   SOLENOID_OE_PER_A,
@@ -58,10 +57,14 @@ export function criticalFieldOe(tK, sampleIndex = 0) {
   return Math.max(0, HC0_OE * (1 - r * r));
 }
 
-/** Superconducting (zero-resistance) state: T <= Tc(H), consistent with rho(Tc) = 0. */
+/**
+ * Superconducting state label: T below the (field-shifted) transition midpoint Tc(H), where the
+ * logistic switch S(T) < 1/2. Samples with Tc = 0 K (Curve 8) never superconduct. rho itself is
+ * NOT forced to 0: it follows rho = S(T) * rho_normal(T) exactly.
+ */
 export function isSuperconducting(fieldOe, tK, sampleIndex = 0) {
   const tc = zeroResistanceTemperatureK(fieldOe, sampleIndex);
-  return tc > 0 && tK <= tc;
+  return tc > 0 && tK < tc;
 }
 
 // ── Electrical resistivity rho(T) = R · A / l ─────────────────────────────
@@ -82,22 +85,30 @@ export function resistanceFromResistivityOhm(rhoOhmCm) {
 }
 
 /**
- * High-Tc cuprate profile (any consistent resistivity unit):
- *   rho = 0                                   for T <= Tc   (superconducting plateau)
- *   rho = (rho_res + alpha*T) (1 - e^-(T-Tc)/w)   above Tc   (sharp drop + T-linear metal)
+ * Superconducting transition switch  S(T; Tc, ΔT) = 1 / (1 + exp(-(T - Tc)/ΔT)).
+ * S = 1 for Tc <= 0 (non-superconducting curve). Evaluated in the overflow-free form, so a
+ * very narrow transition far from Tc can never produce Infinity / NaN.
  */
-export function modelHtscRho(tK, tcK, rhoResidual, alpha, width = TRANSITION_WIDTH_K) {
-  if (tcK > 0 && tK <= tcK) return 0;
-  const normal = rhoResidual + alpha * tK;
-  if (!(tcK > 0)) return normal;
-  return normal * (1 - Math.exp(-(tK - tcK) / Math.max(width, 0.25)));
+export function transitionSwitch(tK, tcK, widthK) {
+  if (!(tcK > 0)) return 1;
+  const w = Math.max(isNum(widthK) ? widthK : 0, 0.1);
+  const x = (tK - tcK) / w;
+  if (x >= 0) return 1 / (1 + Math.exp(-x));
+  const e = Math.exp(x);
+  return e / (1 + e);
 }
 
-/** Normal-state resistivity (Ω·cm): rho0 + a*T  (table is in mΩ·cm). */
-export function normalResistivityOhmCm(tK, sampleIndex = 0) {
+/** rho_normal(T) = rho0 + a*T + b*exp(-T/t0), in mΩ·cm (the unit of the SAMPLES table). */
+export function normalResistivityMOhmCm(tK, sampleIndex = 0) {
   const s = sampleParams(sampleIndex);
   const t = Math.max(isNum(tK) ? tK : 0, 0);
-  return (s.rho0 + s.a * t) * 1e-3;
+  const loc = s.b > 0 && s.t0 > 0 ? s.b * Math.exp(-t / s.t0) : 0;
+  return s.rho0 + s.a * t + loc;
+}
+
+/** Normal-state resistivity (Ω·cm): the mΩ·cm model value converted for back-end storage. */
+export function normalResistivityOhmCm(tK, sampleIndex = 0) {
+  return normalResistivityMOhmCm(tK, sampleIndex) * 1e-3;
 }
 
 /** Normal-state resistivity in Ω·m (used by the Wiedemann-Franz term). */
@@ -111,15 +122,15 @@ export function normalResistanceOhm(tK, sampleIndex = 0) {
 }
 
 /**
- * Sample resistivity (Ω·cm): exactly 0 for T <= Tc(H), then the sharp drop into the
- * T-linear normal branch. Samples without a transition stay normal.
+ * Sample resistivity (Ω·cm):  ρ(T) = S(T; Tc(H), ΔT(H)) · ρ_normal(T).
+ * The field shifts Tc by sqrt(1 - H/Hc0) and narrows the transition (never below 10 % of ΔT).
+ * MUST match sampleResistivityOhmCm in thermal.go.
  */
 export function sampleResistivityOhmCm(tK, fieldOe = 0, sampleIndex = 0) {
   const k = fieldScale(fieldOe);
   const s = sampleParams(sampleIndex);
-  const tc = s.tc0 * k;
   const t = isNum(tK) ? tK : 0;
-  return modelHtscRho(t, tc, s.rho0 * 1e-3, s.a * 1e-3, TRANSITION_WIDTH_K * k);
+  return transitionSwitch(t, s.tc0 * k, s.width * Math.max(k, 0.1)) * normalResistivityOhmCm(t, sampleIndex);
 }
 
 /** True when the resistance meter would be over its range (the point cannot be plotted). */
@@ -127,7 +138,7 @@ export function isOverload(rhoOhmCm) {
   return isNum(rhoOhmCm) && rhoOhmCm > RHO_COMPLIANCE_OHM_CM;
 }
 
-/** R = 0 when superconducting, otherwise the modelled value (NaN on instrument overload). */
+/** Modelled sample resistance R = ρ / G (NaN on instrument overload). */
 export function sampleResistanceOhm(tK, fieldOe = 0, sampleIndex = 0) {
   const rho = sampleResistivityOhmCm(tK, fieldOe, sampleIndex);
   return isOverload(rho) ? NaN : resistanceFromResistivityOhm(rho);
@@ -243,7 +254,7 @@ export function temperatureDifferenceK(powerW, tK, isSC, sampleIndex = 0, fieldO
  *   - H is never replaced by 0: H = k·I unless the stream carries a positive field.
  *   - P comes from the heater supply; a streamed 0 cannot override a running heater.
  *   - ΔT = P·l/(λ_s·S) > 0 whenever P > 0.
- *   - R = ρ = 0 when superconducting.
+ *   - ρ follows ρ = S(T)·ρ_normal(T); the SC state flag never zeroes it.
  * Returns null when the temperature is missing.
  */
 export function resolveMeasurement(raw, ctx = {}) {
@@ -275,8 +286,7 @@ export function resolveMeasurement(raw, ctx = {}) {
     const r = firstFinite(raw.resistanceOhm, raw.sampleResistanceOhm);
     if (r !== undefined) rho = resistivityOhmCm(r);
   }
-  if (sc) rho = 0;
-  const overload = !sc && isOverload(rho);
+  const overload = isOverload(rho);
   const resistanceOhm = overload ? NaN : resistanceFromResistivityOhm(rho);
 
   // Power, λ and ΔT: set by the supply and the sample's λ_s - not by the state flag.
@@ -378,7 +388,7 @@ export function parseAuxPayload(aux, count = TOTAL_POINTS) {
 
 /**
  * Turns a parsed y payload (+ optional aux channels) into the 100 stored points of a run.
- * Superconducting points are forced to exactly rho = 0.
+ * Values are taken exactly as streamed (no forced zeros): rho = S(T)·rho_normal(T).
  */
 export function curvePointsFromBuffer(xs, ys, aux, ctx = {}) {
   const idx = ctx.sampleIndex ?? 0;
@@ -388,8 +398,8 @@ export function curvePointsFromBuffer(xs, ys, aux, ctx = {}) {
     const raw = ys[i];
     const field = aux?.h_oe && isNum(aux.h_oe[i]) ? aux.h_oe[i] : fallbackField;
     const sc = aux?.state ? aux.state[i] === "SC" : isSuperconducting(field, t, idx);
-    const overload = !sc && !isNum(raw);
-    const rho = sc ? 0 : raw;
+    const overload = !isNum(raw);
+    const rho = raw;
     const lambda = thermalConductivityWmK(t, sc, idx, field);
     const power = aux?.p_w && isNum(aux.p_w[i]) ? aux.p_w[i] : 0;
     const dT = aux?.dt_k && isNum(aux.dt_k[i]) ? aux.dt_k[i] : 0;

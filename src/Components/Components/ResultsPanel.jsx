@@ -30,6 +30,7 @@ function csvRows(run) {
   ]);
 }
 
+// ρ is stored in Ω·cm (back-end unit); the table column uses the shared chart unit (mΩ·cm).
 const toCsv = (rows) => [CSV_HEADER, ...rows].map((r) => r.join(",")).join("\n");
 
 const smallBtn = { ...btnStyle("secondary"), fontSize: 11, padding: "5px 10px" };
@@ -69,7 +70,7 @@ export function ResultsPanel({ L, runs, activeRunIndex = 0, onSwitchRun }) {
     <section style={{ ...S.results, overflowY: "hidden" }}>
       <div style={S.secTitle}>{L.secMeasurements}</div>
 
-      {/* Table 1 … Table 7 (one per run) */}
+      {/* Table 1 … Table 8 (one per curve / run) */}
       <div role="tablist" style={{ display: "flex", gap: 4, marginTop: 8, flexWrap: "wrap" }}>
         {runs.map((r, i) => {
           const selected = i === activeRunIndex;
@@ -79,7 +80,7 @@ export function ResultsPanel({ L, runs, activeRunIndex = 0, onSwitchRun }) {
               role="tab"
               aria-selected={selected}
               onClick={() => onSwitchRun?.(i)}
-              title={r.name}
+              title={r.label || r.name}
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -141,7 +142,7 @@ export function ResultsPanel({ L, runs, activeRunIndex = 0, onSwitchRun }) {
                       key={c.key}
                       title={
                         (c.key === "resistanceOhm" || c.key === "resistivity") && r.resistanceEstimated
-                          ? "Modelled from ρ(T); R = ρ = 0 when superconducting"
+                          ? "Modelled from ρ(T) = S(T)·ρ_normal(T)"
                           : undefined
                       }
                       style={{

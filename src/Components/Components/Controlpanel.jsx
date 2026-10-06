@@ -9,7 +9,7 @@ import {
   BREAKAWAY_HEATER_TEMP_K,
   MAX_SOLENOID_CURRENT_A,
 } from "../constants";
-import { formatPower, formatResistance, resistivityUnitFor, formatResistivityIn } from "../units";
+import { formatPower, formatResistance, formatResistivityReadout } from "../units";
 
 function useLiveSlider(field, value, onCommit, onBeginDrag, onEndDrag) {
   const [local, setLocal] = useState(value);
@@ -176,7 +176,7 @@ function LiveStat({ label, value, unit, accentColor }) {
   );
 }
 
-// Chips (1 … 7) that choose which run receives newly recorded points and the next sweep.
+// Chips (1 … 8 = Curve 1 … 8) that choose which run / sample receives newly recorded points and the next sweep.
 function RunSelector({ runs, activeRunIndex, onSwitchRun, disabled = false }) {
   return (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -189,7 +189,7 @@ function RunSelector({ runs, activeRunIndex, onSwitchRun, disabled = false }) {
             aria-pressed={selected}
             disabled={disabled}
             onClick={() => onSwitchRun(i)}
-            title={`${run.name} — ${run.points.length} point(s)`}
+            title={`${run.label || run.name} — ${run.points.length} point(s)`}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -273,8 +273,8 @@ export function ControlPanel({
 
   const power = formatPower(powerW);
   const resistance = formatResistance(resistanceOhm);
-  const rhoScale = resistivityUnitFor(rhoOhmCm);
-  const rho = formatResistivityIn(rhoOhmCm, rhoScale);
+  // self-ranging: mΩ·cm up to 1000 mΩ·cm, then Ω·cm (scientific notation for extreme values)
+  const rhoReadout = formatResistivityReadout(rhoOhmCm);
 
   return (
     <aside style={S.sidebar} className="lab-sidebar">
@@ -385,8 +385,8 @@ export function ControlPanel({
           />
           <LiveStat
             label={L.liveResistivity || "ρ"}
-            value={overload ? "OVLD" : rho}
-            unit={overload ? "" : rhoScale.unit}
+            value={overload ? "OVLD" : rhoReadout.value}
+            unit={overload ? "" : rhoReadout.unit}
             accentColor={overload ? T.red : T.green}
           />
         </div>
@@ -405,7 +405,7 @@ export function ControlPanel({
         >
           {isSuperconducting ? L.stateSC : L.stateN}
         </div>
-        <ParamRow label={`${L.labelRecordInto || "Record into"} — ${activeRun.name}`}>
+        <ParamRow label={`${L.labelRecordInto || "Record into"} — ${activeRun.label || activeRun.name}`}>
           <RunSelector runs={runs} activeRunIndex={activeRunIndex} onSwitchRun={onSwitchRun} disabled={isSweeping} />
         </ParamRow>
         <button style={btnStyle("record")} onClick={onRecordPoint}>

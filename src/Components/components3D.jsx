@@ -83,6 +83,7 @@ import {
   markerRadius,
   RHO_EMPTY_Y_MAX,
 } from "./chartUtils";
+import { formatResistivityReadout } from "./units";
 
 function hlt(baseMat, active) {
   if (!active) return baseMat;
@@ -476,6 +477,24 @@ function InstrumentScreen({ width, height, value, unit, label, history = [], acc
   );
 }
 
+// Text + unit shown on an instrument display.
+//  - quantity "resistivity": `value` is ρ in Ω·cm (or mΩ·cm when unit === "mΩ·cm"); the display
+//    self-ranges: mΩ·cm up to 1000 mΩ·cm, Ω·cm above, scientific notation for extreme values.
+//    A non-finite value (meter overload) reads "OVLD".
+//  - any other quantity: fixed 2 decimals; very large magnitudes fall back to scientific notation
+//    so the digits always fit on the 3D screen.
+function formatInstrumentReadout(value, unit, quantity) {
+  if (quantity === "resistivity") {
+    if (!Number.isFinite(value)) return { text: "OVLD", unit: "" };
+    const ohmCm = unit === "mΩ·cm" ? value * 1e-3 : value;
+    const r = formatResistivityReadout(ohmCm);
+    return { text: r.value, unit: r.unit };
+  }
+  if (!Number.isFinite(value)) return { text: "0.00", unit };
+  if (Math.abs(value) >= 1e5) return { text: value.toExponential(2), unit };
+  return { text: value.toFixed(2), unit };
+}
+
 function InstrumentBox({
   position,
   rotationY = 0,
@@ -487,11 +506,12 @@ function InstrumentBox({
   highlighted = false,
   value = 0,
   unit = "",
+  quantity = "generic",
   history = [],
 }) {
   const [x, y, z] = position;
   const caseMat = hlt(MAT_INSTRUMENT_CASE, highlighted);
-  const displayValue = Number.isFinite(value) ? value.toFixed(2) : "0.00";
+  const { text: displayValue, unit: displayUnit } = formatInstrumentReadout(value, unit, quantity);
 
   return (
     <group position={[x, y + height / 2, z]} rotation={[0, rotationY, 0]}>
@@ -509,7 +529,7 @@ function InstrumentBox({
           width={width * 0.72}
           height={height * 0.46}
           value={displayValue}
-          unit={unit}
+          unit={displayUnit}
           label={label}
           history={history}
           accentColor={readoutColor}
@@ -680,7 +700,7 @@ function strokeSmooth(ctx, pts, color, width = 2) {
   ctx.stroke();
 }
 
-// Circle = resistive point, diamond = zero-resistance (superconducting) point.
+// Circle = normal-state point (T ≥ Tc), diamond = superconducting-state point (T < Tc).
 function drawRunMarker(ctx, run, pt, sc, r = 3.6) {
   ctx.beginPath();
   if (sc) {
@@ -764,7 +784,7 @@ function LaptopScreenTexture({ width, height, runs }) {
 
   useEffect(() => {
     texture.anisotropy = 8; // keeps tick labels readable at oblique camera angles
-    texture.colorSpace = THREE.SRGBColorSpace; // keeps the 7 palette colours true on the screen
+    texture.colorSpace = THREE.SRGBColorSpace; // keeps the 8 palette colours true on the screen
     texture.needsUpdate = true;
   }, [texture]);
 
@@ -964,6 +984,7 @@ export function ThermalConductivityApparatus({
   const v727Pos = [-0.32, CRYOSTAT_BASE_Y, -0.2];
   const v734Pos = [0.3, CRYOSTAT_BASE_Y, -0.18];
   const v238Pos = [0.28, CRYOSTAT_BASE_Y, 0.2];
+  const rhoPos = [0.52, CRYOSTAT_BASE_Y, 0.02];
 
   const { heaterLoop, thermometerLoop, thermocoupleLoop } = useBenchWirePoints({ v727Pos, v734Pos, v238Pos });
 
@@ -1007,7 +1028,22 @@ export function ThermalConductivityApparatus({
         highlighted={is("V238")}
       />
 
-      {/* Desktop laptop mirroring the ρ(T) sidebar chart (all 7 runs) */}
+      {/* ρ-meter (shown once the app supplies readouts.rho): self-ranging mΩ·cm / Ω·cm / sci. notation */}
+      {readouts.rho && (
+        <InstrumentBox
+          position={rhoPos}
+          rotationY={Math.PI * 0.8}
+          label="ρ-METER"
+          readoutColor="#ffb700"
+          quantity="resistivity"
+          value={readouts.rho.value ?? 0}
+          unit={readouts.rho.unit ?? "Ω·cm"}
+          history={readouts.rho.history ?? []}
+          highlighted={is("Rho")}
+        />
+      )}
+
+      {/* Desktop laptop mirroring the ρ(T) sidebar chart (all 8 curves) */}
       <Laptop runs={runs} />
 
       {/* Fan-out wires from single central tube exit to each laboratory bench instrument */}

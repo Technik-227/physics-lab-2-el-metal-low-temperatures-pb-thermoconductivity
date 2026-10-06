@@ -99,8 +99,40 @@ export function resistivityUnitFor(magnitudeOhmCm, forcedKey = FORCED_RESISTIVIT
   return m > 0 ? RHO_UNITS.p : RHO_UNITS.m;
 }
 
+/** Decimals that keep ~4 significant digits of a displayed value (6540.1 / 654.01 / 65.401 / 6.540). */
+function adaptiveDecimals(displayValue, fallback) {
+  const a = Math.abs(displayValue);
+  if (a >= 1000) return 1;
+  if (a >= 100) return 2;
+  return fallback;
+}
+
 /** Formats a resistivity (Ω·cm) with an explicit, shared unit. */
-export function formatResistivityIn(resistivityOhmCm, scale, decimals = scale.decimals) {
+export function formatResistivityIn(resistivityOhmCm, scale, decimals) {
   if (!Number.isFinite(resistivityOhmCm)) return "—";
-  return (resistivityOhmCm * scale.factor).toFixed(decimals);
+  const v = resistivityOhmCm * scale.factor;
+  return v.toFixed(decimals ?? adaptiveDecimals(v, scale.decimals));
+}
+
+/** Resistivity above this (Ω·cm) is shown as Ω·cm instead of mΩ·cm (1 Ω·cm = 1000 mΩ·cm). */
+export const RHO_READOUT_OHM_THRESHOLD = 1;
+/** Above this (Ω·cm) the Ω·cm readout switches to scientific notation. */
+export const RHO_READOUT_SCI_THRESHOLD = 1e4;
+
+/**
+ * Self-ranging resistivity readout for instrument displays / live values (input in Ω·cm):
+ *   |ρ| ≤ 1000 mΩ·cm        ->  "12.345" mΩ·cm
+ *   1000 mΩ·cm < |ρ| < 1e4 Ω·cm  ->  "6.540" Ω·cm
+ *   |ρ| ≥ 1e4 Ω·cm          ->  "1.235e+4" Ω·cm   (scientific notation)
+ * Returns { value: string, unit: string }.
+ */
+export function formatResistivityReadout(resistivityOhmCm) {
+  if (!Number.isFinite(resistivityOhmCm)) return { value: "—", unit: "Ω·cm" };
+  const a = Math.abs(resistivityOhmCm);
+  if (a > RHO_READOUT_OHM_THRESHOLD * (1 + 1e-12)) {
+    if (a >= RHO_READOUT_SCI_THRESHOLD) return { value: resistivityOhmCm.toExponential(3), unit: "Ω·cm" };
+    return { value: resistivityOhmCm.toPrecision(4), unit: "Ω·cm" };
+  }
+  const m = resistivityOhmCm * 1e3;
+  return { value: m.toFixed(adaptiveDecimals(m, 3)), unit: "mΩ·cm" };
 }

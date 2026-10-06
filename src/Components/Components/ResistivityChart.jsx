@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState, useCallback } from "react";
 import { T, S } from "../styles";
-import { formatPower } from "../units";
+import { formatPower, formatResistivityReadout } from "../units";
 import {
   RT_X_MIN_K,
   RT_X_MAX_K,
@@ -101,14 +101,24 @@ function ChartFrame({ range, x, y, unit }) {
   );
 }
 
-function Tooltip({ hit, unit }) {
+// ρ in the chart unit; above 1000 mΩ·cm the Ω·cm value is shown (self-ranging, see units.js).
+function rhoLabel(v, unit, factor) {
+  const ohmCm = v / factor;
+  if (Math.abs(ohmCm) > 1) {
+    const r = formatResistivityReadout(ohmCm);
+    return `${r.value} ${r.unit}`;
+  }
+  return `${v.toFixed(Math.abs(v) >= 100 ? 1 : Math.abs(v) >= 10 ? 2 : 3)} ${unit}`;
+}
+
+function Tooltip({ hit, unit, factor }) {
   const { run, p, x, y } = hit;
   const power = formatPower(p.power, 3);
   const flipX = x > WIDTH * 0.58;
   const flipY = y < HEIGHT * 0.38;
   const rows = [
     ["T", `${p.t.toFixed(2)} K`],
-    ["ρ", `${p.v.toFixed(p.v >= 100 ? 1 : 2)} ${unit}`],
+    ["ρ", rhoLabel(p.v, unit, factor)],
     ["H", `${p.field.toFixed(2)} Oe`],
     ["P", `${power.value} ${power.unit}`],
     ["ΔT", `${p.deltaT.toFixed(4)} K`],
@@ -242,7 +252,7 @@ function ResistivityPlot({ runs, activeRunIndex }) {
 
         {hit && <Marker x={hit.x} y={hit.y} color={hit.run.color} sc={hit.p.sc} hot />}
       </svg>
-      {hit && <Tooltip hit={hit} unit={scale.unit} />}
+      {hit && <Tooltip hit={hit} unit={scale.unit} factor={scale.factor} />}
     </div>
   );
 }
@@ -259,7 +269,7 @@ function RunLegend({ runs, activeRunIndex, onToggleRun }) {
             type="button"
             onClick={() => onToggleRun?.(i)}
             aria-pressed={run.active}
-            title={`${run.active ? "Hide" : "Show"} ${run.name}${isActive ? " (recording target)" : ""}`}
+            title={`${run.active ? "Hide" : "Show"} ${run.label || run.name}${isActive ? " (recording target)" : ""}`}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -327,8 +337,8 @@ export function ResistivityChart({ L, runs, activeRunIndex = 0, onToggleRun }) {
       )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 10, color: T.textMut }}>
-        <ShapeKey label={L.chartLegendMeasured || "Measured point (ρ > 0)"} />
-        <ShapeKey diamond label={L.chartLegendZeroR || "Zero resistance (ρ = 0)"} />
+        <ShapeKey label={L.chartLegendMeasured || "Measured point (T ≥ Tc)"} />
+        <ShapeKey diamond label={L.chartLegendSC || "Superconducting state (T < Tc)"} />
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ import {
   TOTAL_POINTS,
   RUN_COUNT,
   RUN_COLORS,
+  SAMPLES,
   DEFAULT_SWEEP_STEP_K,
   DEFAULT_SWEEP_DWELL_S,
   DEFAULT_GRADIENT_HEATER_TEMP_K,
@@ -123,14 +124,15 @@ function normalizePhase(value, fallback) {
 }
 
 // ── Multi-run helpers ────────────────────────────────────────────────────────────────────
-// Run = { id, name, sampleIndex, color, active, points }   (RUN_COUNT = 7 runs)
+// Run = { id, name, label, sampleIndex, color, active, points }   (RUN_COUNT = 8 runs = Curve 1 … 8)
 //   active === true  -> the run is visible on the chart / laptop screen.
 //   activeRunIndex   -> the run that receives newly recorded points and the next sweep.
 function createRuns() {
   return Array.from({ length: RUN_COUNT }, (_, i) => ({
     id: i + 1,
-    name: `Run ${i + 1}`,
-    sampleIndex: i, // run i measures sample i of the HTSC series
+    name: `Curve ${i + 1}`,
+    label: SAMPLES[i].name, // full description, e.g. "Curve 4 (Peak ≈50 mΩ·cm)"
+    sampleIndex: i, // run i measures curve i of the 8-curve ρ(T) series
     color: RUN_COLORS[i % RUN_COLORS.length],
     active: true,
     points: [],
@@ -223,6 +225,7 @@ export function selectInstrumentHistory({ liveHistory = [] } = {}) {
     v734: pick("voltmeterV734mV"),
     v238: pick("voltmeterV238uV"),
     resistance: pick("resistanceOhm"),
+    rho: pick("rho"), // Ω·cm, omitted by the server while the meter overloads
   };
 }
 

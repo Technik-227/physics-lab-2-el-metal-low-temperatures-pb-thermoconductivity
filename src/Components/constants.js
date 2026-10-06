@@ -41,8 +41,28 @@ export const SWEEP_LAST_K = T_MIN_K + (TOTAL_POINTS - 1) * T_STEP_K; // 297 K
 
 export const HC0_OE = 306.0;
 
-// ── 7 simultaneous curves (e.g. 7 doping levels) ─────────────────────────────────────────
-export const RUN_COUNT = 7;
+// ── Resistivity curve series: 8 curves, one sample per run ───────────────────────────────
+// rho(T) = S(T; Tc, dT) * rho_normal(T)
+//   rho_normal(T) = rho0 + a*T + b*exp(-T/t0)         (mOhm*cm)
+//   S(T; Tc, dT)  = 1 / (1 + exp(-(T - Tc)/dT))       (S = 1 for Tc = 0 K, i.e. non-superconducting)
+// MUST match sampleConfigs in thermal.go. Units: mOhm*cm here; the back end streams Ohm*cm.
+// Curve 6: rho0 = 30 reproduces the CSV dataset (the original table listed 20).
+export const SAMPLES = [
+  { id: 1, name: "Curve 1 (Metallic, Tc=90K)",      tc0: 90.0, rho0: 5.0,  a: 0.10, b: 0.0,    t0: 1.0,  width: 2.0 },
+  { id: 2, name: "Curve 2 (Mild upturn, Tc=72K)",   tc0: 72.0, rho0: 10.0, a: 0.12, b: 15.0,   t0: 45.0, width: 2.0 },
+  { id: 3, name: "Curve 3 (Small peak, Tc=58K)",    tc0: 58.0, rho0: 15.0, a: 0.14, b: 45.0,   t0: 35.0, width: 2.0 },
+  { id: 4, name: "Curve 4 (Peak ≈50 mΩ·cm)",        tc0: 46.0, rho0: 20.0, a: 0.16, b: 120.0,  t0: 28.0, width: 2.0 },
+  { id: 5, name: "Curve 5 (Peak ≈100 mΩ·cm)",       tc0: 35.0, rho0: 25.0, a: 0.18, b: 320.0,  t0: 22.0, width: 2.0 },
+  { id: 6, name: "Curve 6 (Peak ≈200 mΩ·cm)",       tc0: 26.0, rho0: 30.0, a: 0.20, b: 950.0,  t0: 17.5, width: 2.0 },
+  { id: 7, name: "Curve 7 (Peak ≈600 mΩ·cm)",       tc0: 17.0, rho0: 35.0, a: 0.22, b: 2800.0, t0: 14.5, width: 1.8 },
+  { id: 8, name: "Curve 8 (Strongly Insulating)",   tc0: 0.0,  rho0: 40.0, a: 0.24, b: 6500.0, t0: 12.0, width: 2.0 },
+];
+export const TRANSITION_WIDTH_K = 2.0; // default dT (K); every curve carries its own width in SAMPLES
+// Meter range. The series peaks at 6.54 Ohm*cm (Curve 8, T -> 0); MUST match rhoComplianceOhm in thermal.go.
+export const RHO_COMPLIANCE_OHM_CM = 100.0;
+
+// ── 8 simultaneous curves (one run per sample) ────────────────────────────────────────────
+export const RUN_COUNT = SAMPLES.length;
 export const RUN_COLORS = [
   "#00f0ff", // 1: Electric Cyan
   "#ff2a85", // 2: Neon Magenta
@@ -51,23 +71,8 @@ export const RUN_COLORS = [
   "#ff5533", // 5: Coral Red
   "#a855f7", // 6: Deep Violet
   "#3b82f6", // 7: Royal Blue
+  "#e2e8f0", // 8: Pale Slate
 ];
-
-// ── HTSC sample series (one sample per run) ──────────────────────────────────────────────
-// rho_n(T) = rho0 + a*T  (mOhm*cm, T-linear metallic branch); rho = 0 for T <= Tc(H);
-// rho = rho_n * (1 - exp(-(T - Tc)/w)) above Tc (see physicsEngine.modelHtscRho).
-// MUST match htscSamples in thermal.go.
-export const SAMPLES = [
-  { id: 1, tc0: 92, rho0: 0.02, a: 0.0020 },
-  { id: 2, tc0: 86, rho0: 0.04, a: 0.0023 },
-  { id: 3, tc0: 78, rho0: 0.07, a: 0.0026 },
-  { id: 4, tc0: 68, rho0: 0.10, a: 0.0029 },
-  { id: 5, tc0: 57, rho0: 0.14, a: 0.0033 },
-  { id: 6, tc0: 45, rho0: 0.19, a: 0.0037 },
-  { id: 7, tc0: 33, rho0: 0.26, a: 0.0041 },
-];
-export const TRANSITION_WIDTH_K = 4.0; // e-folding width of the superconducting drop
-export const RHO_COMPLIANCE_OHM_CM = 1.0; // above this the resistance meter overloads ("OL")
 
 // ── Sweep defaults ───────────────────────────────────────────────────────────────────────
 export const DEFAULT_SWEEP_STEP_K = T_STEP_K;

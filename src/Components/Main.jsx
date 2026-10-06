@@ -52,7 +52,7 @@ export default function ThermalConductivityLabMain() {
   const sweepProgress = useThermalStore((s) => s.sweepProgress);
   const liveHistory = useThermalStore((s) => s.liveHistory);
 
-  // ── runs (7 curves) ──
+  // ── runs (8 curves) ──
   const runs = useThermalStore((s) => s.runs);
   const activeRunIndex = useThermalStore((s) => s.activeRunIndex);
 
@@ -83,8 +83,10 @@ export default function ThermalConductivityLabMain() {
       v727: { value: voltmeterV727mV, unit: "mV", history: instrumentHistories.v727 },
       v734: { value: voltmeterV734mV, unit: "mV", history: instrumentHistories.v734 },
       v238: { value: voltmeterV238uV, unit: "µV", history: instrumentHistories.v238 },
+      // ρ-meter: value in Ω·cm, the instrument self-ranges (mΩ·cm → Ω·cm → scientific notation)
+      rho: { value: overload ? NaN : rho, quantity: "resistivity", history: instrumentHistories.rho },
     }),
-    [voltmeterV727mV, voltmeterV734mV, voltmeterV238uV, instrumentHistories],
+    [voltmeterV727mV, voltmeterV734mV, voltmeterV238uV, rho, overload, instrumentHistories],
   );
 
   return (
