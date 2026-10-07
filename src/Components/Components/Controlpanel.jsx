@@ -2,8 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { T, S, btnStyle } from "../styles";
 import {
   PHASE,
-  T_MIN_K,
-  T_MAX_K,
   GRADIENT_TEMP_MIN_K,
   GRADIENT_TEMP_MAX_K,
   BREAKAWAY_HEATER_TEMP_K,
@@ -164,18 +162,6 @@ function BreakawayHeaterControl({ label, on, onToggle, disabled = false }) {
   );
 }
 
-function LiveStat({ label, value, unit, accentColor }) {
-  return (
-    <div style={S.liveStat}>
-      <span style={{ fontSize: 10, color: T.textDim, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</span>
-      <span style={{ fontFamily: T.mono, fontSize: 15, fontWeight: 700, color: accentColor || T.textPri }}>
-        {value}
-        {unit ? <span style={{ fontSize: 11, color: T.textDim, marginLeft: 4 }}>{unit}</span> : null}
-      </span>
-    </div>
-  );
-}
-
 function RunSelector({ runs, activeRunIndex, onSwitchRun, disabled = false }) {
   return (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -251,14 +237,6 @@ export function ControlPanel({
   const isSweeping = phase === PHASE.SWEEPING;
   const isOffline = connectionStatus !== "open";
 
-  const [localTargetTemp, tempSliderProps] = useLiveSlider(
-    "targetTemperatureK",
-    targetTemperatureK,
-    onSetBaseTemp,
-    onBeginDrag,
-    onEndDrag,
-  );
-
   const [localSolenoidCurrent, currentSliderProps] = useLiveSlider(
     "solenoidCurrentA",
     solenoidCurrentA,
@@ -269,10 +247,6 @@ export function ControlPanel({
 
   const activeRun = runs[activeRunIndex] || runs[0];
   const runsWithData = runs.reduce((n, r) => n + (r.points.length > 0 ? 1 : 0), 0);
-
-  const power = formatPower(powerW);
-  const resistance = formatResistance(resistanceOhm);
-  const rhoReadout = formatResistivityReadout(rhoOhmCm);
 
   return (
     <aside style={S.sidebar} className="lab-sidebar">
