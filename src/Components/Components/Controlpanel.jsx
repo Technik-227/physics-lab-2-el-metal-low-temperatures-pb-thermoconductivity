@@ -7,7 +7,6 @@ import {
   BREAKAWAY_HEATER_TEMP_K,
   MAX_SOLENOID_CURRENT_A,
 } from "../constants";
-import { formatPower, formatResistance, formatResistivityReadout } from "../units";
 
 function useLiveSlider(field, value, onCommit, onBeginDrag, onEndDrag) {
   const [local, setLocal] = useState(value);
@@ -203,9 +202,6 @@ export function ControlPanel({
   L,
   phase,
   connectionStatus,
-  temperatureK,
-  targetTemperatureK,
-  onSetBaseTemp,
   gradientHeaterOn,
   gradientTempK,
   onSetGradientHeater,
@@ -213,14 +209,7 @@ export function ControlPanel({
   onSetBreakawayHeater,
   solenoidCurrentA,
   onSetSolenoidCurrent,
-  fieldOe,
-  criticalFieldOe,
   isSuperconducting,
-  deltaTK,
-  powerW,
-  resistanceOhm,
-  rhoOhmCm,
-  overload,
   sweepProgress = 0,
   runs,
   activeRunIndex,
