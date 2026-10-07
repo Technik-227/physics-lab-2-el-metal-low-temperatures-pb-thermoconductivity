@@ -30,7 +30,6 @@ function csvRows(run) {
   ]);
 }
 
-// ρ is stored in Ω·cm (back-end unit); the table column uses the shared chart unit (mΩ·cm).
 const toCsv = (rows) => [CSV_HEADER, ...rows].map((r) => r.join(",")).join("\n");
 
 const smallBtn = { ...btnStyle("secondary"), fontSize: 11, padding: "5px 10px" };

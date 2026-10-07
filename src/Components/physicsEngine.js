@@ -321,19 +321,14 @@ export function resolveMeasurement(raw, ctx = {}) {
   };
 }
 
-
-// ── Back-end protocol: "x:v1#v2#…#v100"  ->  "y:v1#v2#…#v100" ──────────────────────────
-/** The 100 sampled temperatures 0, 3, 6, …, 297 K. */
 export function buildTemperatureGrid() {
   return Array.from({ length: TOTAL_POINTS }, (_, i) => T_MIN_K + i * T_STEP_K);
 }
 
-/** Outbound payload (front end -> Go): "x:0.0#3.0#6.0#…#297.0". */
 export function serializeXPoints(xArray) {
   return "x:" + xArray.map((v) => v.toFixed(1)).join("#");
 }
 
-// Returns the text after "<key>:" of the first line that starts with it, or null.
 function channelBody(payload, key) {
   if (typeof payload !== "string") return null;
   for (const raw of payload.split(/\r?\n/)) {
@@ -352,26 +347,20 @@ function parseChannel(payload, key, count) {
   for (let i = 0; i < count; i++) {
     const tok = tokens[i].trim();
     if (tok === "NaN" || tok === "nan" || tok === "+Inf" || tok === "-Inf" || tok === "Inf") {
-      out[i] = NaN; // instrument overload: keeps its slot, so the other points never shift
+      out[i] = NaN;
       continue;
     }
     const v = tok === "" ? NaN : Number(tok);
-    if (Number.isNaN(v)) return null; // malformed -> reject the whole payload
+    if (Number.isNaN(v)) return null;
     out[i] = v;
   }
   return out;
 }
 
-/**
- * Inbound payload (Go -> front end): "y:v1#…#v100" -> Float array of exactly 100 values.
- * Atomic: any wrong length / malformed token yields [] (nothing is half-applied). "NaN"
- * (meter overload) is kept in place as NaN so no step is dropped or shifted.
- */
 export function parseYPayload(payloadString, count = TOTAL_POINTS) {
   return parseChannel(payloadString, "y", count) || [];
 }
 
-/** Optional per-point channels of the same format: h_oe, p_w, dt_k (numbers) and state. */
 export function parseAuxPayload(aux, count = TOTAL_POINTS) {
   const out = { h_oe: null, p_w: null, dt_k: null, state: null };
   if (typeof aux !== "string") return out;
@@ -386,10 +375,6 @@ export function parseAuxPayload(aux, count = TOTAL_POINTS) {
   return out;
 }
 
-/**
- * Turns a parsed y payload (+ optional aux channels) into the 100 stored points of a run.
- * Values are taken exactly as streamed (no forced zeros): rho = S(T)·rho_normal(T).
- */
 export function curvePointsFromBuffer(xs, ys, aux, ctx = {}) {
   const idx = ctx.sampleIndex ?? 0;
   const fallbackField = isNum(ctx.fieldOe) ? ctx.fieldOe : 0;

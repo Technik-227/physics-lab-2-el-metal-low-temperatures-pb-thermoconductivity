@@ -1,3 +1,5 @@
+// useSimulationSocket.js
+
 import { useRef, useCallback, useEffect } from "react";
 import { useThermalStore } from "../store";
 import { CMD, EVT } from "../constants";
@@ -5,17 +7,35 @@ import { CMD, EVT } from "../constants";
 const DEFAULT_WS_URL = "ws://localhost:8080/ws/thermal";
 
 function resolveWsUrl() {
+  let rawUrl = process.env.REACT_APP_THERMAL_WS_URL || "";
+
+  if (!rawUrl) {
+    console.warn("REACT_APP_THERMAL_WS_URL is undefined. Falling back to default:", DEFAULT_WS_URL);
+    return DEFAULT_WS_URL;
+  }
+
+  let formattedUrl = rawUrl.trim();
+
+  if (formattedUrl.startsWith("https://")) {
+    formattedUrl = formattedUrl.replace("https://", "wss://");
+  } else if (formattedUrl.startsWith("http://")) {
+    formattedUrl = formattedUrl.replace("http://", "ws://");
+  } else if (!formattedUrl.startsWith("wss://") && !formattedUrl.startsWith("ws://")) {
+    formattedUrl = "wss://" + formattedUrl;
+  }
+
   try {
-    if (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_THERMAL_WS_URL) {
-      return import.meta.env.VITE_THERMAL_WS_URL;
+    const urlObj = new URL(formattedUrl);
+    if (urlObj.pathname === "/" || urlObj.pathname === "") {
+      urlObj.pathname = "/ws/thermal";
     }
+    return urlObj.toString();
   } catch {
-  
+    if (!formattedUrl.includes("/ws/thermal")) {
+      formattedUrl = formattedUrl.replace(/\/$/, "") + "/ws/thermal";
+    }
+    return formattedUrl;
   }
-  if (typeof process !== "undefined" && process.env && process.env.REACT_APP_THERMAL_WS_URL) {
-    return process.env.REACT_APP_THERMAL_WS_URL;
-  }
-  return DEFAULT_WS_URL;
 }
 
 const MAX_RECONNECT_ATTEMPTS = 8;

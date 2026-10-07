@@ -161,7 +161,6 @@ function LabBench() {
   );
 }
 
-// The coil glows whenever the solenoid supply delivers a current.
 function SolenoidCoil({ position, energized = true, highlighted = false }) {
   const geometry = useMemo(() => {
     const segmentsPerTurn = 14;
@@ -477,12 +476,6 @@ function InstrumentScreen({ width, height, value, unit, label, history = [], acc
   );
 }
 
-// Text + unit shown on an instrument display.
-//  - quantity "resistivity": `value` is ρ in Ω·cm (or mΩ·cm when unit === "mΩ·cm"); the display
-//    self-ranges: mΩ·cm up to 1000 mΩ·cm, Ω·cm above, scientific notation for extreme values.
-//    A non-finite value (meter overload) reads "OVLD".
-//  - any other quantity: fixed 2 decimals; very large magnitudes fall back to scientific notation
-//    so the digits always fit on the 3D screen.
 function formatInstrumentReadout(value, unit, quantity) {
   if (quantity === "resistivity") {
     if (!Number.isFinite(value)) return { text: "OVLD", unit: "" };
@@ -663,7 +656,6 @@ function drawPanelFrame(ctx, box, { xMin, xMax, xTicks, range, unit }) {
   ctx.textAlign = "center";
   xTicks.forEach((t) => ctx.fillText(`${t}`, plotX(t), py1 + 20));
 
-  // axes (drawn last so they sit on top of grid / ticks)
   ctx.strokeStyle = C.axis;
   ctx.lineWidth = 1.8;
   ctx.beginPath();
@@ -673,7 +665,6 @@ function drawPanelFrame(ctx, box, { xMin, xMax, xTicks, range, unit }) {
   ctx.stroke();
   ctx.lineWidth = 1;
 
-  // axis titles
   ctx.fillStyle = C.text;
   ctx.font = "600 14px monospace";
   ctx.textAlign = "center";
@@ -688,7 +679,6 @@ function drawPanelFrame(ctx, box, { xMin, xMax, xTicks, range, unit }) {
   return { px0, px1, py0, py1, plotX, plotY };
 }
 
-// Smooth monotone cubic spline through the registered points (see chartUtils.smoothSegments).
 function strokeSmooth(ctx, pts, color, width = 2) {
   if (pts.length < 2) return;
   ctx.beginPath();
@@ -700,7 +690,6 @@ function strokeSmooth(ctx, pts, color, width = 2) {
   ctx.stroke();
 }
 
-// Circle = normal-state point (T ≥ Tc), diamond = superconducting-state point (T < Tc).
 function drawRunMarker(ctx, run, pt, sc, r = 3.6) {
   ctx.beginPath();
   if (sc) {
@@ -721,8 +710,6 @@ function drawRunMarker(ctx, run, pt, sc, r = 3.6) {
   ctx.lineWidth = 1;
 }
 
-// ρ(T) = R(T) · A/L: x runs 0 … 300 K, y is anchored at 0 with a thin pad below. Only the
-// registered points of each visible run and the spline through them are drawn.
 function drawResistivityPanel(ctx, box, runs) {
   const scale = getResistivityScale(runs);
   const { series, maxValue } = buildSeries(runs, pointResistivityOhmCm, scale.factor);
@@ -736,7 +723,6 @@ function drawResistivityPanel(ctx, box, runs) {
   });
   const yZero = f.plotY(0);
 
-  // ρ = 0 baseline
   ctx.strokeStyle = C.zeroLine;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -773,7 +759,6 @@ function drawLaptopScreen(ctx, w, h, runs) {
   ctx.fillText("ρ(T)  0–300 K", 12, 20);
   drawRunLegend(ctx, runs, w - 12, 20);
 
-  // Single full-height graph panel for ρ(T)
   const fullBox = { x0: 10, y0: 30, w: w - 20, h: h - 40 };
   drawResistivityPanel(ctx, fullBox, runs);
 }
@@ -783,14 +768,12 @@ function LaptopScreenTexture({ width, height, runs }) {
   const drawnForRef = useRef(null);
 
   useEffect(() => {
-    texture.anisotropy = 8; // keeps tick labels readable at oblique camera angles
-    texture.colorSpace = THREE.SRGBColorSpace; // keeps the 8 palette colours true on the screen
+    texture.anisotropy = 8;
+    texture.colorSpace = THREE.SRGBColorSpace;
     texture.needsUpdate = true;
   }, [texture]);
 
   useFrame(() => {
-    // The store creates a new `runs` array on every change, so an identity
-    // check is enough to skip redrawing when nothing has changed.
     if (drawnForRef.current === runs) return;
     drawnForRef.current = runs;
     drawLaptopScreen(canvas.getContext("2d"), canvas.width, canvas.height, runs);
@@ -805,15 +788,13 @@ function LaptopScreenTexture({ width, height, runs }) {
   );
 }
 
-// ── Keyboard: instanced keycaps (one draw call for ~85 keys) ──────────────
-// Row layouts in key units; every row sums to 15 units of width.
 const KEY_ROWS = [
-  { h: 0.72, keys: [1.5, ...Array(12).fill(1), 1.5] }, // Esc · F1–F12 · Del
-  { h: 1, keys: [...Array(13).fill(1), 2] }, // number row + Backspace
-  { h: 1, keys: [1.5, ...Array(12).fill(1), 1.5] }, // Tab row
-  { h: 1, keys: [1.75, ...Array(11).fill(1), 2.25] }, // Caps · Enter
-  { h: 1, keys: [2.25, ...Array(10).fill(1), 2.75] }, // Shifts
-  { h: 1, keys: [1.25, 1, 1.25, 1.25, 6.25, 1.25, 1.25, 1.5] }, // Space row
+  { h: 0.72, keys: [1.5, ...Array(12).fill(1), 1.5] },
+  { h: 1, keys: [...Array(13).fill(1), 2] },
+  { h: 1, keys: [1.5, ...Array(12).fill(1), 1.5] },
+  { h: 1, keys: [1.75, ...Array(11).fill(1), 2.25] },
+  { h: 1, keys: [2.25, ...Array(10).fill(1), 2.75] },
+  { h: 1, keys: [1.25, 1, 1.25, 1.25, 6.25, 1.25, 1.25, 1.5] },
 ];
 const KEY_TOP_H = 0.0018;
 const KEY_COLOR = "#2c3138";
@@ -899,7 +880,6 @@ export function Laptop({ position = LAPTOP_POSITION, rotationY = LAPTOP_ROTATION
   const baseT = LAPTOP_BASE_THICKNESS;
   const screenH = LAPTOP_SCREEN_HEIGHT;
 
-  // Keyboard deck (plate) is 86 % of the base width; keys sit inside it.
   const deckW = baseW * 0.86;
   const keyAreaW = deckW - 0.006;
   const { depth: keysDepth } = useMemo(() => buildKeyLayout(keyAreaW), [keyAreaW]);

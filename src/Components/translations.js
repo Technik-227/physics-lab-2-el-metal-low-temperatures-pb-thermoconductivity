@@ -23,6 +23,7 @@ export const TRANSLATIONS = {
     labelBaseTemp: "Target temperature",
     labelGradientHeater: "Gradient heater",
     labelBreakawayHeater: "Breakaway heater",
+    labelLanguage: "Language",
     labelSolenoidCurrent: "Solenoid current (field)",
 
     btnStartSweep: "Start 2→10 K sweep",
@@ -60,6 +61,19 @@ export const TRANSLATIONS = {
     chartLegendN: "Normal (model)",
     chartLegendPointsSC: "Recorded — SC",
     chartLegendPointsN: "Recorded — N",
+
+    btnSettings: "⚙ Settings",
+    btnAbout: "ℹ About Us",
+    aboutTitle: "About the Project",
+    aboutDeveloperRole: "Developer & Lead Author",
+    aboutDeveloperDesc:
+      "Andrii Korniienko — Bachelor's Student, Department of Physics, V. N. Karazin Kharkiv National University.",
+    aboutSupervisorRole: "Scientific Supervisor & Co-Developer",
+    aboutSupervisorDesc:
+      "Valeria Greis - Candidate of Technical Sciences (Ph.D.). Responsible for physics consultations, core logic verification, code review, and author of original laboratory manuals.",
+    aboutYear: "Year of Development",
+    aboutContact: "Contact",
+    btnTerms: "Terms of Service"
   },
 
   uk: {
@@ -86,6 +100,7 @@ export const TRANSLATIONS = {
     labelBaseTemp: "Цільова температура",
     labelGradientHeater: "Нагрівач градієнта",
     labelBreakawayHeater: "Нагрівач відриву",
+    labelLanguage: "Мова",
     labelSolenoidCurrent: "Струм соленоїда (поле)",
 
     btnStartSweep: "Розгортка 2→10 К",
@@ -123,5 +138,18 @@ export const TRANSLATIONS = {
     chartLegendN: "Нормальний (модель)",
     chartLegendPointsSC: "Записано — СП",
     chartLegendPointsN: "Записано — Н",
+
+    btnSettings: "⚙ Налаштування",
+    btnAbout: "ℹ Про нас",
+    aboutTitle: "Про проєкт",
+    aboutDeveloperRole: "Розробник та головний автор",
+    aboutDeveloperDesc:
+      "Корнієнко Андрій Андрійович — здобувач освіти бакалаврського рівня фізичного факультету Харківського національного університету імені В. Н. Каразіна.",
+    aboutSupervisorRole: "Науковий керівник та співрозробник",
+    aboutSupervisorDesc:
+      "Валерія Юріївна Гресь — кандидат технічних наук, доцент. Відповідальна за фізичні консультації, перевірку логіки, рев'ю коду та автор оригінальних лабораторних робіт.",
+    aboutYear: "Рік розробки",
+    aboutContact: "Контакти",
+    btnTerms: "Умови використання"
   },
 };

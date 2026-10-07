@@ -6,9 +6,6 @@ export const RT_X_MIN_K = T_MIN_K;
 export const RT_X_MAX_K = T_MAX_K;
 export const RT_X_TICKS = [0, 50, 100, 150, 200, 250, 300];
 
-// Y-range of an empty ρ chart, in the displayed unit (mΩ·cm): sized for the low-resistivity
-// metallic curve (Curve 1, ρ ≲ 35 mΩ·cm). Filled charts scale to their data instead, so the same
-// code covers 5 mΩ·cm metals and the ≈6500 mΩ·cm strongly insulating Curve 8.
 export const RHO_EMPTY_Y_MAX = 50;
 
 export const DENSE_POINT_COUNT = 40;
@@ -152,17 +149,6 @@ export function polylinePathD(points) {
   return points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(" ");
 }
 
-/**
- * Monotone cubic (PCHIP / Fritsch–Carlson) Bézier segments through the points (x ascending).
- *
- * Built for ρ(T) curves whose slope changes by orders of magnitude (exponential rise below the
- * transition, then a long flat tail):
- *  - tangents come from the weighted harmonic mean of neighbouring secants; a zero, tiny or
- *    non-finite secant yields tangent 0 instead of Infinity / NaN (no underflow / overflow);
- *  - every tangent is limited to 3 × the smaller adjacent secant (Fritsch–Carlson), and
- *  - control points are clamped to the y-range of their segment,
- * so the curve never overshoots a data point or bends outside the plot ("bezier distortion").
- */
 export function smoothSegments(points) {
   const n = points.length;
   if (n < 2) return [];
@@ -174,7 +160,6 @@ export function smoothSegments(points) {
     m[i] = Number.isFinite(slope) ? slope : 0;
   }
 
-  // weighted harmonic mean of two same-sign secants (0 when it is not finite)
   const harmonic = (w1, w2, a, b) => {
     const den = w1 / a + w2 / b;
     const t = (w1 + w2) / den;
@@ -203,7 +188,6 @@ export function smoothSegments(points) {
     tan[n - 1] = endTangent(dx[n - 2], dx[n - 3], m[n - 2], m[n - 3]);
   }
 
-  // Fritsch–Carlson limiter: tangent magnitude ≤ 3 × the adjacent secants' magnitude
   for (let i = 0; i < n; i++) {
     const left = i > 0 ? Math.abs(m[i - 1]) : Infinity;
     const right = i < n - 1 ? Math.abs(m[i]) : Infinity;

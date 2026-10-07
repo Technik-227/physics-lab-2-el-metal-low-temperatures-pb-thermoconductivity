@@ -3,6 +3,7 @@ import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 
 import { useThermalStore, selectInstrumentHistory } from "./store";
+import { useDomainLock } from "./Hooks/useDomainLock";
 import { useThermalSocket } from "./Hooks/useSimulationSocket";
 import { Scene3D } from "./Scene3D";
 import { ControlPanel } from "../Components/Components/Controlpanel";
@@ -18,6 +19,7 @@ import { PHASE } from "./constants";
 import { TRANSLATIONS } from "./translations";
 
 export default function ThermalConductivityLabMain() {
+  useDomainLock();
   useThermalSocket();
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -27,7 +29,6 @@ export default function ThermalConductivityLabMain() {
   const language = useThermalStore((s) => s.language);
   const L = TRANSLATIONS[language] || TRANSLATIONS.en;
 
-  // ── telemetry ──
   const phase = useThermalStore((s) => s.phase);
   const connectionStatus = useThermalStore((s) => s.connectionStatus);
   const temperatureK = useThermalStore((s) => s.temperatureK);
@@ -52,11 +53,9 @@ export default function ThermalConductivityLabMain() {
   const sweepProgress = useThermalStore((s) => s.sweepProgress);
   const liveHistory = useThermalStore((s) => s.liveHistory);
 
-  // ── runs (8 curves) ──
   const runs = useThermalStore((s) => s.runs);
   const activeRunIndex = useThermalStore((s) => s.activeRunIndex);
 
-  // ── actions (stable references) ──
   const setTargetTemperatureK = useThermalStore((s) => s.setTargetTemperatureK);
   const setGradientHeater = useThermalStore((s) => s.setGradientHeater);
   const setBreakawayHeater = useThermalStore((s) => s.setBreakawayHeater);
@@ -83,7 +82,6 @@ export default function ThermalConductivityLabMain() {
       v727: { value: voltmeterV727mV, unit: "mV", history: instrumentHistories.v727 },
       v734: { value: voltmeterV734mV, unit: "mV", history: instrumentHistories.v734 },
       v238: { value: voltmeterV238uV, unit: "µV", history: instrumentHistories.v238 },
-      // ρ-meter: value in Ω·cm, the instrument self-ranges (mΩ·cm → Ω·cm → scientific notation)
       rho: { value: overload ? NaN : rho, quantity: "resistivity", history: instrumentHistories.rho },
     }),
     [voltmeterV727mV, voltmeterV734mV, voltmeterV238uV, rho, overload, instrumentHistories],

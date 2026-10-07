@@ -101,7 +101,6 @@ function ChartFrame({ range, x, y, unit }) {
   );
 }
 
-// ρ in the chart unit; above 1000 mΩ·cm the Ω·cm value is shown (self-ranging, see units.js).
 function rhoLabel(v, unit, factor) {
   const ohmCm = v / factor;
   if (Math.abs(ohmCm) > 1) {

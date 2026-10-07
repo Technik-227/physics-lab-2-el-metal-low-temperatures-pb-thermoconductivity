@@ -176,7 +176,6 @@ function LiveStat({ label, value, unit, accentColor }) {
   );
 }
 
-// Chips (1 … 8 = Curve 1 … 8) that choose which run / sample receives newly recorded points and the next sweep.
 function RunSelector({ runs, activeRunIndex, onSwitchRun, disabled = false }) {
   return (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -273,7 +272,6 @@ export function ControlPanel({
 
   const power = formatPower(powerW);
   const resistance = formatResistance(resistanceOhm);
-  // self-ranging: mΩ·cm up to 1000 mΩ·cm, then Ω·cm (scientific notation for extreme values)
   const rhoReadout = formatResistivityReadout(rhoOhmCm);
 
   return (
@@ -294,11 +292,11 @@ export function ControlPanel({
         {connectionStatus === "open" ? L.connOpen : connectionStatus === "connecting" ? L.connConnecting : L.connClosed}
       </div>
 
-      {/* ── Cryostat / target temperature ── */}
+      {/* ── Cryostat / target temperature ── 
       <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={S.secTitle}>{L.secCryostat}</div>
         <ParamRow label={`${L.labelBaseTemp} — ${localTargetTemp.toFixed(0)} K${isSweeping ? " (locked)" : ""}`}>
-          {/* Locked once the sweep starts: the sweep owns the setpoint. */}
+          {/* Locked once the sweep starts: the sweep owns the setpoint.
           <input
             type="range"
             min={T_MIN_K}
@@ -309,7 +307,7 @@ export function ControlPanel({
             {...tempSliderProps}
           />
         </ParamRow>
-      </div>
+      </div> */}
 
       {/* ── Heaters ── */}
       <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -369,27 +367,6 @@ export function ControlPanel({
 
       {/* ── Live readout ── */}
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div style={S.secTitle}>{L.secLive}</div>
-        <div style={S.liveGrid}>
-          <LiveStat label={L.liveTemp} value={temperatureK.toFixed(2)} unit="K" accentColor={T.accent} />
-          <LiveStat label={L.liveTarget} value={targetTemperatureK.toFixed(1)} unit="K" accentColor={T.textMut} />
-          <LiveStat label={L.liveField} value={fieldOe.toFixed(2)} unit="Oe" accentColor={T.accent2} />
-          <LiveStat label={L.liveCriticalField} value={criticalFieldOe.toFixed(1)} unit="Oe" accentColor={T.textMut} />
-          <LiveStat label={L.liveDeltaT} value={deltaTK.toFixed(4)} unit="K" accentColor={T.textPri} />
-          <LiveStat label={L.livePower || "P"} value={power.value} unit={power.unit} accentColor={T.textPri} />
-          <LiveStat
-            label={L.liveResistance || "R"}
-            value={overload ? "OVLD" : resistance.value}
-            unit={overload ? "" : resistance.unit}
-            accentColor={overload ? T.red : T.green}
-          />
-          <LiveStat
-            label={L.liveResistivity || "ρ"}
-            value={overload ? "OVLD" : rhoReadout.value}
-            unit={overload ? "" : rhoReadout.unit}
-            accentColor={overload ? T.red : T.green}
-          />
-        </div>
         <div
           style={{
             padding: "4px 10px",

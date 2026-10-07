@@ -29,7 +29,6 @@ import {
   curvePointsFromBuffer,
 } from "./physicsEngine";
 
-// ── Outbound transport (WebSocket adapter registers its send function here) ──────────────
 let transportSend = null;
 let outbox = [];
 const MAX_OUTBOX = 64;
@@ -67,14 +66,12 @@ function flushOutbox() {
   outbox = [];
   for (let i = 0; i < pending.length; i++) {
     if (!transportSend(pending[i].type, pending[i].payload)) {
-      // keep this message and everything after it, in order
       for (let j = i; j < pending.length; j++) enqueue(pending[j].type, pending[j].payload);
       break;
     }
   }
 }
 
-// ── Echo hold: a parameter the user just touched is not overwritten by stale server frames ─
 const holds = new Map();
 
 function touchField(field) {
@@ -105,7 +102,6 @@ const PARAM_FIELDS = [
   "solenoidCurrentA",
 ];
 
-// ── small helpers ────────────────────────────────────────────────────────────────────────
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -123,16 +119,12 @@ function normalizePhase(value, fallback) {
   return PHASE[upper] ? upper : fallback;
 }
 
-// ── Multi-run helpers ────────────────────────────────────────────────────────────────────
-// Run = { id, name, label, sampleIndex, color, active, points }   (RUN_COUNT = 8 runs = Curve 1 … 8)
-//   active === true  -> the run is visible on the chart / laptop screen.
-//   activeRunIndex   -> the run that receives newly recorded points and the next sweep.
 function createRuns() {
   return Array.from({ length: RUN_COUNT }, (_, i) => ({
     id: i + 1,
     name: `Curve ${i + 1}`,
-    label: SAMPLES[i].name, // full description, e.g. "Curve 4 (Peak ≈50 mΩ·cm)"
-    sampleIndex: i, // run i measures curve i of the 8-curve ρ(T) series
+    label: SAMPLES[i].name,
+    sampleIndex: i,
     color: RUN_COLORS[i % RUN_COLORS.length],
     active: true,
     points: [],
@@ -145,13 +137,10 @@ function updateRun(runs, index, fn) {
   return runs.map((r, i) => (i === index ? fn(r) : r));
 }
 
-// Run the live readout / next recorded point belongs to: the run pinned at sweep start while
-// a sweep is running, otherwise the run that receives manual points.
 function currentRunIndex(s) {
   return s.sweepActive && isValidRunIndex(s.sweepRunIndex) ? s.sweepRunIndex : s.activeRunIndex;
 }
 
-// Context for resolveMeasurement(): everything that is NOT in the raw frame / point.
 function measurementContext(s, sampleIndex) {
   return {
     sampleIndex,
@@ -166,7 +155,6 @@ function measurementContext(s, sampleIndex) {
 let pointSeq = 0;
 const nextPointId = () => `${Date.now()}-${pointSeq++}`;
 
-// Resolved quantities -> the point object stored in a run (and drawn / exported).
 function toPointEntry(m, extra) {
   return {
     temperatureK: m.temperatureK,
@@ -196,7 +184,7 @@ const RESET_TELEMETRY = {
   gradientPowerMW: 0,
   breakawayHeaterOn: false,
   solenoidCurrentA: APPLIED_SOLENOID_CURRENT_A,
-  rho: 0, // Ω·cm
+  rho: 0,
   deltaTK: 0,
   powerW: 0,
   resistanceOhm: 0,
@@ -216,7 +204,6 @@ const RESET_TELEMETRY = {
 const LIVE_HISTORY_MAX = 1200;
 const SPARKLINE_POINTS = 120;
 
-/** Sparkline / instrument-screen histories derived from the live frames. */
 export function selectInstrumentHistory({ liveHistory = [] } = {}) {
   const last = liveHistory.slice(-SPARKLINE_POINTS);
   const pick = (key) => last.map((f) => f[key]).filter(isNum);
@@ -225,7 +212,7 @@ export function selectInstrumentHistory({ liveHistory = [] } = {}) {
     v734: pick("voltmeterV734mV"),
     v238: pick("voltmeterV238uV"),
     resistance: pick("resistanceOhm"),
-    rho: pick("rho"), // Ω·cm, omitted by the server while the meter overloads
+    rho: pick("rho"),
   };
 }
 
@@ -266,16 +253,14 @@ export const useThermalStore = create((set, get) => ({
   beginParamDrag: (field) => lockField(field),
   endParamDrag: (field) => unlockField(field),
 
-  // ── actuators ─────────────────────────────────────────────────────────────────────────
   setTargetTemperatureK: (value) => {
-    if (get().phase === PHASE.SWEEPING) return; // the sweep owns the setpoint
+    if (get().phase === PHASE.SWEEPING) return;
     const targetTemperatureK = clamp(num(value, T_MIN_K), T_MIN_K, T_MAX_K);
     touchField("targetTemperatureK");
     set({ targetTemperatureK });
     emit(CMD.SET_BASE_TEMP, { temperatureK: targetTemperatureK });
   },
 
-  // The gradient heater is driven by a Kelvin setpoint (P = U·I follows from it on the server).
   setGradientHeater: (on, tempK) => {
     const s = get();
     const gradientHeaterOn = bool(on, s.gradientHeaterOn);
@@ -286,7 +271,6 @@ export const useThermalStore = create((set, get) => ({
     emit(CMD.SET_GRADIENT_HEATER, { on: gradientHeaterOn, gradientTempK });
   },
 
-  // The breakaway heater is a constant-temperature on/off device.
   setBreakawayHeater: (on) => {
     const breakawayHeaterOn = bool(on, get().breakawayHeaterOn);
     touchField("breakawayHeaterOn");
@@ -301,7 +285,6 @@ export const useThermalStore = create((set, get) => ({
     emit(CMD.SET_SOLENOID_CURRENT, { currentA: solenoidCurrentA });
   },
 
-  // ── runs ──────────────────────────────────────────────────────────────────────────────
   switchRun: (index) => {
     if (!isValidRunIndex(index)) return;
     const s = get();
@@ -324,7 +307,6 @@ export const useThermalStore = create((set, get) => ({
     set((s) => ({ runs: s.runs.map((r) => ({ ...r, points: [] })) }));
   },
 
-  // ── sweep: x:… out, y:… back ──────────────────────────────────────────────────────────
   buildStartSweepPayload: () => {
     const s = get();
     const run = s.runs[s.activeRunIndex];
@@ -340,7 +322,6 @@ export const useThermalStore = create((set, get) => ({
       gradientTempK: s.gradientTempK,
       breakawayHeaterOn: s.breakawayHeaterOn,
       solenoidCurrentA: s.solenoidCurrentA,
-      // all 100 temperature steps: "x:0.0#3.0#…#297.0"
       x: serializeXPoints(buildTemperatureGrid()),
     };
   },
@@ -376,7 +357,6 @@ export const useThermalStore = create((set, get) => ({
     });
   },
 
-  // ── inbound ───────────────────────────────────────────────────────────────────────────
   applyServerFrame: (frame) => {
     if (!frame || typeof frame !== "object") return;
 
@@ -389,7 +369,6 @@ export const useThermalStore = create((set, get) => ({
         criticalFieldOe: num(frame.criticalFieldOe, s.criticalFieldOe),
         isSuperconducting: bool(frame.isSuperconducting, s.isSuperconducting),
         overload,
-        // rho / resistanceOhm are omitted by the server while the meter is overloaded
         rho: overload ? s.rho : num(frame.rho, s.rho),
         resistanceOhm: overload ? s.resistanceOhm : num(frame.resistanceOhm, s.resistanceOhm),
         powerW: num(frame.powerW, s.powerW),
@@ -428,18 +407,12 @@ export const useThermalStore = create((set, get) => ({
       if (next.phase === PHASE.SWEEPING) {
         next.targetTemperatureK = incoming.targetTemperatureK;
       }
-      // a finished / stopped sweep releases the pinned run
       if (!next.sweepActive && s.sweepRunIndex !== -1) next.sweepRunIndex = -1;
 
       return next;
     });
   },
 
-  /**
-   * Handles the ARRAY_BUFFER event { data: "y:v1#…#v100", aux, meta }.
-   * The 100 values replace the target run atomically in ONE state update; a malformed
-   * payload leaves the run untouched.
-   */
   applyCurveBuffer: (evt) => {
     if (!evt || typeof evt !== "object") return false;
     const ys = parseYPayload(evt.data);
@@ -467,7 +440,6 @@ export const useThermalStore = create((set, get) => ({
     return applied;
   },
 
-  // A single point streamed by the server (RECORD_POINT / POINT_RECORDED).
   addRecordedPoint: (point) => {
     if (!point || typeof point !== "object") return;
     set((s) => {
@@ -481,8 +453,6 @@ export const useThermalStore = create((set, get) => ({
       return { runs: updateRun(s.runs, index, (r) => ({ ...r, points: [...r.points, entry] })) };
     });
   },
-
-  // Manual "record point": the current live readout goes into the active run.
   recordPoint: () => {
     set((s) => {
       const index = currentRunIndex(s);
