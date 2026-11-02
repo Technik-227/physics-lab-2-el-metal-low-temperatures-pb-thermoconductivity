@@ -1,470 +1,322 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { RoundedBox } from "@react-three/drei";
 import {
-  PHASE,
-  CRYOSTAT_BASE_Y,
-  CRYOSTAT_HEIGHT,
-  CRYOSTAT_TOP_Y,
-  OUTER_JACKET_RADIUS,
-  OUTER_JACKET_WALL,
-  N2_SCREEN_RADIUS,
-  HE_CHAMBER_RADIUS,
+  TABLE_TOP_Y,
+  TABLE_WIDTH,
+  TABLE_DEPTH,
+  TABLE_THICKNESS,
+  DEWAR_OUTER_RADIUS,
+  DEWAR_BASE_Y,
+  DEWAR_TOP_Y,
+  DEWAR_FLOOR_Y,
   NECK_RADIUS,
-  NECK_HEIGHT,
+  NECK_BASE_Y,
   NECK_TOP_Y,
-  FEEDTHROUGH_TUBE_RADIUS,
-  FEEDTHROUGH_TUBE_HEIGHT,
-  FEEDTHROUGH_TUBE_TOP_Y,
   SOLENOID_RADIUS,
-  SOLENOID_WIRE_RADIUS,
-  SOLENOID_TURNS,
   SOLENOID_HEIGHT,
   SOLENOID_CENTER_Y,
-  BLOCK_WIDTH,
-  BLOCK_HEIGHT,
-  BLOCK_DEPTH,
-  BLOCK_CENTER_Y,
-  SAMPLE_RADIUS,
-  SAMPLE_LENGTH,
-  SAMPLE_CENTER_Y,
-  TAP_GAP_M,
-  HEATER_RADIUS,
-  GRADIENT_HEATER_Y,
-  BREAKAWAY_HEATER_Y,
-  INSTR_DEPTH,
-  BENCH_TOP_Y,
-  BENCH_WIDTH,
-  BENCH_DEPTH,
-  BENCH_TOP_THICKNESS,
-  LAPTOP_POSITION,
-  LAPTOP_ROTATION_Y,
-  LAPTOP_BASE_WIDTH,
-  LAPTOP_BASE_DEPTH,
-  LAPTOP_BASE_THICKNESS,
-  LAPTOP_SCREEN_HEIGHT,
-  LAPTOP_SCREEN_OPEN_ANGLE,
+  SOLENOID_TURN_COUNT,
+  SOLENOID_WIRE_RADIUS,
+  SOLENOID_FLANGE_THICKNESS,
+  MAX_SOLENOID_CURRENT_A,
+  CRYSTAL_L,
+  CRYSTAL_W,
+  CRYSTAL_T,
+  PIN_X,
+  STAGE_POST_RADIUS,
+  PAD_TOP_Y,
+  NAPKIN_X,
+  NAPKIN_Z,
+  NAPKIN_SIZE,
+  HOIST_Y,
+  HOIST_POST_Z,
   RENDER_ORDER,
-  MAT_FRAME_METAL,
+  LEAD_COLORS,
+  LAPTOP_TILT_DEG,
+  VIEW_CAMERA_XZ,
+  FIELD_H_MIN_OE,
+  FIELD_H_MAX_OE,
+  SWEEP_POINTS,
+  PHASE,
+  MAT_CRYOSTAT_SHELL_SOLID,
+  MAT_CRYOSTAT_BASE_PLATE,
   MAT_BRASS_FITTING,
-  MAT_FROSTED_STEEL,
-  MAT_TERMINAL,
+  MAT_SOLENOID_WIRE,
+  MAT_SOLENOID_FORMER,
+  MAT_GOLD_LEAD,
+  MAT_BI_CRYSTAL,
+  MAT_BI_STEP,
+  MAT_NAPKIN,
   MAT_INSTRUMENT_CASE,
   MAT_INSTRUMENT_FACE,
-  MAT_GOLD_LEAD,
+  MAT_TERMINAL,
   MAT_BASE_WOOD,
-  MAT_N2_SHIELD,
-  MAT_VACUUM_JACKET,
-  MAT_COPPER_BLOCK,
-  MAT_LEAD_SAMPLE,
-  MAT_HEATER_COIL,
-  MAT_HEATER_COIL_ACTIVE,
-  MAT_THERMOCOUPLE_WIRE,
-  MAT_THERMOMETER_BODY,
-  MAT_SOLENOID_COIL,
-  MAT_SOLENOID_COIL_ACTIVE,
+  MAT_FRAME_METAL,
+  MAT_KEYCAP,
   MAT_LAPTOP_BODY,
-  MAT_LAPTOP_KEYBOARD,
   MAT_LAPTOP_BEZEL,
 } from "./constants";
-import {
-  RT_X_MIN_K,
-  RT_X_MAX_K,
-  RT_X_TICKS,
-  RHO_THEME as C,
-  buildSeries,
-  pointResistivityOhmCm,
-  getResistivityScale,
-  niceRange,
-  formatTick,
-  seriesOffsetPx,
-  traceSmoothPath,
-  markerRadius,
-  RHO_EMPTY_Y_MAX,
-} from "./chartUtils";
-import { formatResistivityReadout } from "./units";
+import { useSimStore } from "./store";
+import { samplePathPosition } from "./physicsEngine";
+import { formatVoltageMV, formatResistance, formatRho } from "./units";
+import { drawChartScreen } from "./canvasChart";
+import { getTranslations, t as translate, unitLabel } from "./translations";
+import { getChartSignature } from "./chartUtils";
 
-function hlt(baseMat, active) {
-  if (!active) return baseMat;
-  return { ...baseMat, emissive: "#00cfff", emissiveIntensity: 0.5 };
+const UP = new THREE.Vector3(0, 1, 0);
+const WIRE_Y = TABLE_TOP_Y + 0.007;
+const TAU = Math.PI * 2;
+
+const hash01 = (n) => {
+  const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+const yawToward = ([x, z]) => Math.atan2(VIEW_CAMERA_XZ[0] - x, VIEW_CAMERA_XZ[1] - z);
+
+function useCanvasTexture(w, h) {
+  return useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    return { canvas, texture };
+  }, [w, h]);
 }
 
-function HollowRing({ position, height = 0.01, innerRadius, outerRadius, material, rotation = [Math.PI / 2, 0, 0] }) {
+function RoutedWire({ points, color, radius = 0.0016 }) {
   const geometry = useMemo(() => {
-    const shape = new THREE.Shape();
-    shape.absarc(0, 0, outerRadius, 0, Math.PI * 2, false);
-    const hole = new THREE.Path();
-    hole.absarc(0, 0, innerRadius, 0, Math.PI * 2, true);
-    shape.holes.push(hole);
-
-    const geom = new THREE.ExtrudeGeometry(shape, {
-      depth: height,
-      bevelEnabled: true,
-      bevelThickness: 0.0006,
-      bevelSize: 0.0006,
-      bevelSegments: 3,
-      curveSegments: 40,
-    });
-    geom.center();
-    return geom;
-  }, [height, innerRadius, outerRadius]);
-
-  return (
-    <mesh geometry={geometry} position={position} rotation={rotation} castShadow receiveShadow>
-      <meshStandardMaterial {...material} side={THREE.DoubleSide} />
-    </mesh>
-  );
-}
-
-function RoutedWire({ points, color = "#e8c25a", radius = 0.0018, renderOrder }) {
-  const geometry = useMemo(() => {
-    const vectors = points.map((p) => new THREE.Vector3(...p));
-    const path = new THREE.CurvePath();
-    for (let i = 0; i < vectors.length - 1; i++) {
-      path.add(new THREE.LineCurve3(vectors[i], vectors[i + 1]));
-    }
-    return new THREE.TubeGeometry(path, Math.max(points.length * 12, 2), radius, 8, false);
+    const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)), false, "centripetal");
+    return new THREE.TubeGeometry(curve, Math.max(points.length * 12, 32), radius, 6, false);
   }, [points, radius]);
-
   return (
-    <mesh geometry={geometry} castShadow renderOrder={renderOrder}>
+    <mesh geometry={geometry} castShadow>
       <meshStandardMaterial color={color} roughness={0.4} metalness={0.3} />
     </mesh>
   );
 }
 
-function LabBench() {
-  const w = BENCH_WIDTH,
-    d = BENCH_DEPTH,
-    topH = BENCH_TOP_THICKNESS,
-    legH = BENCH_TOP_Y - topH;
+const INSTR_DIM = { w: 0.2, h: 0.11, d: 0.2 };
+const makeInstr = (x, z) => ({ pos: [x, z], rotY: yawToward([x, z]), ...INSTR_DIM });
+const INSTR = {
+  source: makeInstr(-0.5, 0.1),
+  nano: makeInstr(-0.3, 0.48),
+  psu: makeInstr(0.12, -0.4),
+};
+const LAPTOP_POS = [0.5, TABLE_TOP_Y, 0.02];
+const LAPTOP_ROT_Y = yawToward([LAPTOP_POS[0], LAPTOP_POS[2]]);
 
-  return (
-    <group>
-      <mesh position={[0, BENCH_TOP_Y - topH / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[w, topH, d]} />
-        <meshStandardMaterial {...MAT_BASE_WOOD} />
-      </mesh>
-      {[
-        [-w / 2 + 0.05, -d / 2 + 0.05],
-        [w / 2 - 0.05, -d / 2 + 0.05],
-        [-w / 2 + 0.05, d / 2 - 0.05],
-        [w / 2 - 0.05, d / 2 - 0.05],
-      ].map(([x, z], i) => (
-        <mesh key={i} position={[x, legH / 2, z]} castShadow receiveShadow>
-          <boxGeometry args={[0.04, legH, 0.04]} />
-          <meshStandardMaterial {...MAT_FRAME_METAL} />
-        </mesh>
-      ))}
-    </group>
-  );
+function terminalWorld(inst, side) {
+  const [x, z] = inst.pos;
+  const th = inst.rotY;
+  const lx = side * inst.w * 0.28;
+  const lz = -inst.d / 2 - 0.006;
+  return [x + lx * Math.cos(th) + lz * Math.sin(th), TABLE_TOP_Y + 0.03, z - lx * Math.sin(th) + lz * Math.cos(th)];
 }
 
-function SolenoidCoil({ position, energized = true, highlighted = false }) {
-  const geometry = useMemo(() => {
-    const segmentsPerTurn = 14;
-    const totalSegments = SOLENOID_TURNS * segmentsPerTurn;
-    const points = [];
-    for (let i = 0; i <= totalSegments; i++) {
-      const t = i / totalSegments;
-      const angle = t * SOLENOID_TURNS * Math.PI * 2;
-      const y = -SOLENOID_HEIGHT / 2 + t * SOLENOID_HEIGHT;
-      points.push(new THREE.Vector3(Math.cos(angle) * SOLENOID_RADIUS, y, Math.sin(angle) * SOLENOID_RADIUS));
+function routeUnder(top, inst, side) {
+  const terminal = terminalWorld(inst, side);
+  const [ex, , ez] = top[top.length - 1];
+  const th = inst.rotY;
+  const r = [Math.cos(th), -Math.sin(th)];
+  const f = [Math.sin(th), Math.cos(th)];
+  const [cx, cz] = inst.pos;
+  const at = (a, b, y = WIRE_Y) => [cx + r[0] * a + f[0] * b, y, cz + r[1] * a + f[1] * b];
+
+  const s = Math.sign((ex - cx) * r[0] + (ez - cz) * r[1]) || 1;
+  const sb = Math.sign((ex - cx) * f[0] + (ez - cz) * f[1]) || 1;
+  const lane = side > 0 ? 1 : 0;
+  const out = inst.w / 2 + 0.04 + lane * 0.012;
+  const way = [];
+  if (sb > 0) way.push(at(s * out, inst.d / 2 + 0.04 + lane * 0.012));
+  way.push(at(s * out, -inst.d / 2 - 0.03 - lane * 0.012));
+  way.push([terminal[0] - f[0] * (0.035 + lane * 0.01), WIRE_Y + 0.012, terminal[2] - f[1] * (0.035 + lane * 0.01)]);
+
+  const dx = way[0][0] - ex;
+  const dz = way[0][2] - ez;
+  const len = Math.hypot(dx, dz) || 1;
+  return [
+    ...top,
+    [ex, WIRE_Y + 0.02, ez],
+    [ex, WIRE_Y, ez],
+    [ex + (dx / len) * 0.03, WIRE_Y, ez + (dz / len) * 0.03],
+    ...way,
+    terminal,
+  ];
+}
+
+const SCR_W = 384;
+const SCR_H = 160;
+const HIST_LEN = 96;
+const PHASE_CHIP = {
+  [PHASE.IDLE]: { key: "chipStandby", color: "#64748b" },
+  [PHASE.LOWERING_SAMPLE]: { key: "chipLoad", color: "#f59e0b" },
+  [PHASE.MEASURING]: { key: "chipMeasuring", color: "#48d68a", measuring: true },
+  [PHASE.COMPLETED]: { key: "chipDone", color: "#4a9eff" },
+};
+
+const phaseChip = (L, phase) => {
+  const chip = PHASE_CHIP[phase] || PHASE_CHIP[PHASE.IDLE];
+  return { text: translate(L, chip.key), color: chip.color, measuring: Boolean(chip.measuring) };
+};
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawInstrumentScreen(ctx, { label, color, chip, blink, text, unit, bar, spark, hist, left, right }) {
+  const bg = ctx.createLinearGradient(0, 0, 0, SCR_H);
+  bg.addColorStop(0, "#08151f");
+  bg.addColorStop(1, "#03070c");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, SCR_W, SCR_H);
+  ctx.fillStyle = "rgba(255,255,255,0.022)";
+  for (let y = 0; y < SCR_H; y += 4) ctx.fillRect(0, y, SCR_W, 1);
+  ctx.textBaseline = "alphabetic";
+
+  ctx.textAlign = "left";
+  ctx.font = "600 18px monospace";
+  ctx.fillStyle = "#6b7a8c";
+  ctx.fillText(label, 14, 28);
+  ctx.font = "700 15px monospace";
+  const cw = ctx.measureText(chip.text).width + 32;
+  roundRectPath(ctx, SCR_W - 14 - cw, 9, cw, 24, 12);
+  ctx.fillStyle = `${chip.color}2e`;
+  ctx.fill();
+  ctx.strokeStyle = chip.color;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = chip.color;
+  ctx.globalAlpha = blink || !chip.measuring ? 1 : 0.25;
+  ctx.beginPath();
+  ctx.arc(SCR_W - 14 - cw + 12, 21, 4, 0, TAU);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillText(chip.text, SCR_W - 14 - cw + 21, 26);
+
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = color;
+  ctx.font = "700 56px monospace";
+  ctx.fillText(text, 14, 92);
+  ctx.shadowBlur = 0;
+  ctx.textAlign = "right";
+  ctx.font = "600 24px monospace";
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText(unit, SCR_W - 14, 92);
+
+  const fx = 14;
+  const fw = SCR_W - 28;
+  if (bar != null) {
+    roundRectPath(ctx, fx, 106, fw, 10, 5);
+    ctx.fillStyle = "rgba(148,163,184,0.22)";
+    ctx.fill();
+    if (bar > 0) {
+      roundRectPath(ctx, fx, 106, Math.max(10, fw * Math.min(1, bar)), 10, 5);
+      ctx.fillStyle = color;
+      ctx.fill();
     }
-    const curve = new THREE.CatmullRomCurve3(points);
-    return new THREE.TubeGeometry(curve, totalSegments, SOLENOID_WIRE_RADIUS, 6, false);
-  }, []);
-
-  const mat = highlighted
-    ? hlt(MAT_SOLENOID_COIL, true)
-    : energized
-    ? { ...MAT_SOLENOID_COIL_ACTIVE, emissiveIntensity: 0.3 }
-    : MAT_SOLENOID_COIL;
-
-  return (
-    <mesh geometry={geometry} position={position} castShadow receiveShadow renderOrder={RENDER_ORDER.NECK_SOLENOID}>
-      <meshStandardMaterial {...mat} />
-    </mesh>
-  );
-}
-
-export function ThermalCryostat({ highlighted = false, solenoidEnergized = false }) {
-  const jacketMat = hlt(MAT_FROSTED_STEEL, highlighted);
-
-  return (
-    <group>
-      {/* Outer vacuum jacket (stainless steel) */}
-      <mesh position={[0, CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT / 2, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[OUTER_JACKET_RADIUS, OUTER_JACKET_RADIUS, CRYOSTAT_HEIGHT, 48, 1, true]} />
-        <meshStandardMaterial {...jacketMat} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh position={[0, CRYOSTAT_BASE_Y, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[OUTER_JACKET_RADIUS, 48]} />
-        <meshStandardMaterial {...jacketMat} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh position={[0, CRYOSTAT_TOP_Y - 0.01, 0]} castShadow>
-        <cylinderGeometry args={[NECK_RADIUS + 0.012, OUTER_JACKET_RADIUS, 0.05, 48]} />
-        <meshStandardMaterial {...jacketMat} />
-      </mesh>
-
-      {/* Cryostat Neck Cylinder */}
-      <mesh position={[0, CRYOSTAT_TOP_Y + NECK_HEIGHT / 2, 0]} castShadow renderOrder={RENDER_ORDER.NECK_JACKET}>
-        <cylinderGeometry args={[NECK_RADIUS, NECK_RADIUS, NECK_HEIGHT, 32, 1, true]} />
-        <meshStandardMaterial {...jacketMat} side={THREE.DoubleSide} />
-      </mesh>
-
-      {/* Single Prominent Central Gold Vacuum Feedthrough Tube */}
-      <mesh position={[0, CRYOSTAT_TOP_Y + FEEDTHROUGH_TUBE_HEIGHT / 2, 0]} castShadow receiveShadow>
-        <cylinderGeometry
-          args={[FEEDTHROUGH_TUBE_RADIUS, FEEDTHROUGH_TUBE_RADIUS, FEEDTHROUGH_TUBE_HEIGHT, 32]}
-        />
-        <meshStandardMaterial {...MAT_BRASS_FITTING} />
-      </mesh>
-
-      {/* Feedthrough Gold Collar Top Ring */}
-      <mesh position={[0, FEEDTHROUGH_TUBE_TOP_Y, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[FEEDTHROUGH_TUBE_RADIUS * 1.5, FEEDTHROUGH_TUBE_RADIUS * 1.5, 0.008, 32]} />
-        <meshStandardMaterial {...MAT_GOLD_LEAD} />
-      </mesh>
-
-      {/* Superconducting solenoid, wound inside the neck bore (energized when I > 0). */}
-      <SolenoidCoil position={[0, SOLENOID_CENTER_Y, 0]} energized={solenoidEnergized} highlighted={highlighted} />
-
-      <HollowRing
-        position={[0, NECK_TOP_Y, 0]}
-        height={0.012}
-        innerRadius={NECK_RADIUS}
-        outerRadius={NECK_RADIUS + 0.018}
-        material={MAT_BRASS_FITTING}
-      />
-
-      {/* Vacuum gap glass layer */}
-      <mesh position={[0, CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT / 2, 0]} renderOrder={RENDER_ORDER.VACUUM_JACKET}>
-        <cylinderGeometry
-          args={[OUTER_JACKET_RADIUS - OUTER_JACKET_WALL, OUTER_JACKET_RADIUS - OUTER_JACKET_WALL, CRYOSTAT_HEIGHT - 0.01, 40, 1, true]}
-        />
-        <meshPhysicalMaterial {...MAT_VACUUM_JACKET} side={THREE.DoubleSide} />
-      </mesh>
-
-      {/* Nitrogen radiation screen */}
-      <mesh position={[0, CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT * 0.52, 0]} renderOrder={RENDER_ORDER.N2_SCREEN} castShadow receiveShadow>
-        <cylinderGeometry
-          args={[N2_SCREEN_RADIUS, N2_SCREEN_RADIUS, CRYOSTAT_HEIGHT * 0.72, 40, 1, true, 0, Math.PI * 1.5]}
-        />
-        <meshStandardMaterial {...MAT_N2_SHIELD} side={THREE.DoubleSide} />
-      </mesh>
-      <HollowRing
-        position={[0, CRYOSTAT_BASE_Y + CRYOSTAT_HEIGHT * 0.52 + CRYOSTAT_HEIGHT * 0.36, 0]}
-        height={0.008}
-        innerRadius={HE_CHAMBER_RADIUS + 0.004}
-        outerRadius={N2_SCREEN_RADIUS}
-        material={MAT_N2_SHIELD}
-      />
-
-      {/* Base flange */}
-      <mesh position={[0, CRYOSTAT_BASE_Y - 0.006, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[OUTER_JACKET_RADIUS + 0.015, OUTER_JACKET_RADIUS + 0.02, 0.012, 48]} />
-        <meshStandardMaterial color="#2c2f36" metalness={0.6} roughness={0.4} />
-      </mesh>
-    </group>
-  );
-}
-
-function HeaterCoil({ position, radius = HEATER_RADIUS, active = false, highlighted = false }) {
-  const mat = highlighted ? hlt(MAT_HEATER_COIL, true) : active ? MAT_HEATER_COIL_ACTIVE : MAT_HEATER_COIL;
-  return (
-    <group position={position}>
-      <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <torusGeometry args={[radius, 0.0018, 8, 32]} />
-        <meshStandardMaterial {...mat} />
-      </mesh>
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.004, 0]} castShadow>
-        <torusGeometry args={[radius * 0.82, 0.0018, 8, 32]} />
-        <meshStandardMaterial {...mat} />
-      </mesh>
-    </group>
-  );
-}
-
-function SemiconductorThermometer({ position, highlighted = false }) {
-  return (
-    <group position={position}>
-      {/* Thermometer body attached to the copper block */}
-      <mesh rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.004, 0.004, 0.016, 16]} />
-        <meshStandardMaterial {...hlt(MAT_THERMOMETER_BODY, highlighted)} />
-      </mesh>
-      {/* Terminal gold connector node */}
-      <mesh position={[0.008, 0, 0]}>
-        <sphereGeometry args={[0.002, 12, 12]} />
-        <meshStandardMaterial {...MAT_GOLD_LEAD} />
-      </mesh>
-    </group>
-  );
-}
-
-function useSampleWirePoints() {
-  return useMemo(() => {
-    const upperTapY = SAMPLE_CENTER_Y + TAP_GAP_M / 2;
-    const lowerTapY = SAMPLE_CENTER_Y - TAP_GAP_M / 2;
-
-    const tubeExit = [0, FEEDTHROUGH_TUBE_TOP_Y, 0];
-
-    return {
-      upperTapY,
-      lowerTapY,
-
-      heaterLeadTopPts: [
-        [0, GRADIENT_HEATER_Y + 0.01, 0],
-        [0, FEEDTHROUGH_TUBE_TOP_Y, 0],
-      ],
-      heaterLeadBottomPts: [
-        [0, BREAKAWAY_HEATER_Y - 0.01, 0],
-        [0, CRYOSTAT_BASE_Y - 0.02, 0],
-      ],
-
-      thermocoupleUpperPts: [
-        [SAMPLE_RADIUS, upperTapY, 0],
-        [SAMPLE_RADIUS + 0.01, upperTapY, 0],
-        [0, upperTapY + 0.03, 0],
-        tubeExit,
-      ],
-      thermocoupleLowerPts: [
-        [SAMPLE_RADIUS, lowerTapY, 0],
-        [SAMPLE_RADIUS + 0.01, lowerTapY, 0],
-        [0, lowerTapY + 0.03, 0],
-        tubeExit,
-      ],
-
-      thermometerLeadPts: [
-        [BLOCK_WIDTH / 2 + 0.008, SAMPLE_CENTER_Y, 0],
-        [BLOCK_WIDTH / 2 + 0.012, SAMPLE_CENTER_Y + 0.02, 0],
-        [0, SAMPLE_CENTER_Y + 0.05, 0],
-        tubeExit,
-      ],
-    };
-  }, []);
-}
-
-export function SampleAssembly({ gradientHeaterOn = false, breakawayHeaterOn = false, highlighted = null }) {
-  const is = (name) => highlighted === name;
-  const {
-    upperTapY,
-    lowerTapY,
-    heaterLeadTopPts,
-    heaterLeadBottomPts,
-    thermocoupleUpperPts,
-    thermocoupleLowerPts,
-    thermometerLeadPts,
-  } = useSampleWirePoints();
-
-  return (
-    <group>
-      {/* Copper mounting block */}
-      <mesh position={[0, BLOCK_CENTER_Y, 0]} castShadow receiveShadow>
-        <boxGeometry args={[BLOCK_WIDTH, BLOCK_HEIGHT, BLOCK_DEPTH]} />
-        <meshStandardMaterial {...hlt(MAT_COPPER_BLOCK, is("CopperBlock"))} />
-      </mesh>
-
-      {/* Lead sample rod (4.35mm diameter) */}
-      <mesh position={[0, SAMPLE_CENTER_Y, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[SAMPLE_RADIUS, SAMPLE_RADIUS, SAMPLE_LENGTH, 24]} />
-        <meshStandardMaterial {...hlt(MAT_LEAD_SAMPLE, is("Sample"))} />
-      </mesh>
-
-      {/* Gradient heater (1) at top — now driven by a Kelvin setpoint */}
-      <HeaterCoil position={[0, GRADIENT_HEATER_Y, 0]} active={gradientHeaterOn} highlighted={is("GradientHeater")} />
-      {/* Breakaway heater (9) at bottom — fixed at the LHe bath temperature */}
-      <HeaterCoil position={[0, BREAKAWAY_HEATER_Y, 0]} active={breakawayHeaterOn} highlighted={is("BreakawayHeater")} />
-
-      {/* Differential thermocouple (14) taps, l = 50 mm apart along specimen */}
-      {[upperTapY, lowerTapY].map((y, i) => (
-        <mesh key={i} position={[0, y, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <torusGeometry args={[SAMPLE_RADIUS + 0.0006, 0.0009, 8, 20]} />
-          <meshStandardMaterial {...MAT_THERMOCOUPLE_WIRE} />
-        </mesh>
-      ))}
-      <RoutedWire points={thermocoupleUpperPts} color="#e8c25a" radius={0.0012} />
-      <RoutedWire points={thermocoupleLowerPts} color="#e8c25a" radius={0.0012} />
-
-      {/* Semiconductor Resistance Thermometer (12), mounted directly on copper block */}
-      <SemiconductorThermometer
-        position={[BLOCK_WIDTH / 2 + 0.004, SAMPLE_CENTER_Y, 0]}
-        highlighted={is("Thermometer")}
-      />
-      <RoutedWire points={thermometerLeadPts} color="#9aa4b2" radius={0.001} />
-
-      {/* Central routing for heaters */}
-      <RoutedWire points={heaterLeadTopPts} color="#e8c25a" radius={0.0012} renderOrder={RENDER_ORDER.NECK_WIRES} />
-      <RoutedWire points={heaterLeadBottomPts} color="#e8c25a" radius={0.0012} />
-    </group>
-  );
-}
-
-function useCanvasTexture(width = 256, height = 160) {
-  const canvasRef = useRef(null);
-  const textureRef = useRef(null);
-  if (!canvasRef.current) {
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    canvasRef.current = canvas;
-  }
-  if (!textureRef.current) {
-    textureRef.current = new THREE.CanvasTexture(canvasRef.current);
-  }
-  return { canvas: canvasRef.current, texture: textureRef.current };
-}
-
-function InstrumentScreen({ width, height, value, unit, label, history = [], accentColor = "#0284c7" }) {
-  const { canvas, texture } = useCanvasTexture();
-  const lastDrawRef = useRef(0);
-
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    if (t - lastDrawRef.current < 0.08) return;
-    lastDrawRef.current = t;
-
-    const ctx = canvas.getContext("2d");
-    const w = canvas.width;
-    const h = canvas.height;
-
-    ctx.fillStyle = "#050b12";
-    ctx.fillRect(0, 0, w, h);
-
-    if (history.length > 1) {
-      let min = Infinity;
-      let max = -Infinity;
-      for (const v of history) {
-        if (v < min) min = v;
-        if (v > max) max = v;
+  } else if (spark) {
+    ctx.fillStyle = "rgba(148,163,184,0.10)";
+    ctx.fillRect(fx, 100, fw, 28);
+    if (hist.length >= 2) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const v of hist) {
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
       }
-      const span = Math.max(max - min, 1e-6);
+      const span = hi - lo || 1;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
       ctx.beginPath();
-      ctx.strokeStyle = accentColor;
-      ctx.lineWidth = 3;
-      history.forEach((v, i) => {
-        const x = (i / (history.length - 1)) * w;
-        const y = h * 0.62 - ((v - min) / span) * h * 0.4;
+      hist.forEach((v, i) => {
+        const x = fx + (i / (HIST_LEN - 1)) * fw;
+        const y = 126 - ((v - lo) / span) * 24;
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
       ctx.stroke();
+      const lx = fx + ((hist.length - 1) / (HIST_LEN - 1)) * fw;
+      const ly = 126 - ((hist[hist.length - 1] - lo) / span) * 24;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 3.2, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  ctx.font = "600 16px monospace";
+  ctx.fillStyle = "#7d8894";
+  ctx.textAlign = "left";
+  ctx.fillText(left || "", 14, 150);
+  ctx.textAlign = "right";
+  ctx.fillText(right || "", SCR_W - 14, 150);
+  ctx.textAlign = "left";
+}
+
+function InstrumentScreen({ width, height, labelKey, color, readout }) {
+  const { canvas, texture } = useCanvasTexture(SCR_W, SCR_H);
+  const mem = useRef({ disp: null, hist: [], lastPush: 0, sig: "", drawnAt: -1 });
+
+  useFrame(({ clock }, dt) => {
+    const m = mem.current;
+    const now = clock.elapsedTime;
+    const state = useSimStore.getState();
+    const L = getTranslations(state.language);
+    const r = readout(state, L);
+    const live = state.phase === PHASE.MEASURING;
+
+    if (m.disp === null || !Number.isFinite(m.disp)) m.disp = r.target;
+    else {
+      const diff = r.target - m.disp;
+      if (Math.abs(diff) <= 1e-4 * Math.abs(r.target) + r.eps) m.disp = r.target;
+      else m.disp += diff * (1 - Math.exp(-Math.min(dt, 0.1) / r.tau));
     }
 
-    ctx.fillStyle = accentColor;
-    ctx.font = "700 42px monospace";
-    ctx.fillText(value, 14, h * 0.34);
+    if (state.phase === PHASE.IDLE) m.hist.length = 0;
+    else if (live && now - m.lastPush >= 0.12) {
+      m.lastPush = now;
+      m.hist.push(m.disp);
+      if (m.hist.length > HIST_LEN) m.hist.shift();
+    }
 
-    ctx.fillStyle = "#7d8894";
-    ctx.font = "500 18px monospace";
-    ctx.fillText(unit, 14, h * 0.34 + 24);
+    const ripple = live && r.ripple && m.disp > r.eps ? r.ripple * (hash01(Math.floor(now * 8) + r.seed) - 0.5) : 0;
+    const f = r.format(m.disp + ripple);
+    const blink = live ? Math.floor(now * 2) % 2 : 1;
+    const bar = r.bar == null ? null : Math.round(r.bar * 200) / 200;
+    const tail = r.spark && m.hist.length ? m.hist[m.hist.length - 1] : 0;
+    const label = translate(L, labelKey);
+    const chip = phaseChip(L, state.phase);
+    const sig = `${label}|${chip.text}|${f.text}|${f.unit}|${state.phase}|${blink}|${bar}|${r.left}|${r.right}|${m.hist.length}|${tail}`;
+    if (sig === m.sig || now - m.drawnAt < 1 / 30) return;
+    m.sig = sig;
+    m.drawnAt = now;
 
-    ctx.fillStyle = "#4b5563";
-    ctx.font = "600 15px monospace";
-    ctx.fillText(label, 14, h - 10);
-
+    drawInstrumentScreen(canvas.getContext("2d"), {
+      label,
+      color,
+      chip,
+      blink,
+      text: f.text,
+      unit: f.unit,
+      bar,
+      spark: Boolean(r.spark),
+      hist: m.hist,
+      left: r.left,
+      right: r.right,
+    });
     texture.needsUpdate = true;
   });
 
@@ -476,62 +328,73 @@ function InstrumentScreen({ width, height, value, unit, label, history = [], acc
   );
 }
 
-function formatInstrumentReadout(value, unit, quantity) {
-  if (quantity === "resistivity") {
-    if (!Number.isFinite(value)) return { text: "OVLD", unit: "" };
-    const ohmCm = unit === "mΩ·cm" ? value * 1e-3 : value;
-    const r = formatResistivityReadout(ohmCm);
-    return { text: r.value, unit: r.unit };
-  }
-  if (!Number.isFinite(value)) return { text: "0.00", unit };
-  if (Math.abs(value) >= 1e5) return { text: value.toExponential(2), unit };
-  return { text: value.toFixed(2), unit };
-}
+const READOUT = {
+  source: (s, L) => ({
+    target: s.currentI,
+    tau: 0.18,
+    eps: 1e-4,
+    seed: 11,
+    ripple: 0.0016,
+    format: (v) => ({ text: v.toFixed(3), unit: unitLabel(L, "mA") }),
+    bar: s.sweepRegistered / SWEEP_POINTS,
+    left: translate(L, "instReg", { n: s.sweepRegistered, total: SWEEP_POINTS }),
+    right: translate(L, "instTemp", { t: s.temperatureK.toFixed(1) }),
+  }),
+  nano: (s, L) => {
+    const res = formatResistance(s.resistanceR);
+    return {
+      target: s.voltageU,
+      tau: 0.08,
+      eps: 1e-7,
+      seed: 23,
+      format: (v) => {
+        const u = formatVoltageMV(v);
+        return { text: u.value, unit: unitLabel(L, u.unit) };
+      },
+      spark: true,
+      left: `R ${res.value} ${unitLabel(L, res.unit)}`,
+      right: `ρ ${formatRho(s.resistivityRho)} ${unitLabel(L, "mΩ·cm")}`,
+    };
+  },
+  psu: (s, L) => ({
+    target: s.fieldH,
+    tau: 0.25,
+    eps: 1e-3,
+    seed: 37,
+    format: (v) => ({ text: v.toFixed(2), unit: unitLabel(L, "Oe") }),
+    bar: (s.fieldH - FIELD_H_MIN_OE) / (FIELD_H_MAX_OE - FIELD_H_MIN_OE),
+    left: translate(L, "instCoil", { i: (s.solenoidCurrentA * 1000).toFixed(2) }),
+    right: `${FIELD_H_MIN_OE}–${FIELD_H_MAX_OE} ${unitLabel(L, "Oe")}`,
+  }),
+};
 
-function InstrumentBox({
-  position,
-  rotationY = 0,
-  width = 0.14,
-  height = 0.09,
-  depth = INSTR_DEPTH,
-  label,
-  readoutColor = "#0284c7",
-  highlighted = false,
-  value = 0,
-  unit = "",
-  quantity = "generic",
-  history = [],
-}) {
-  const [x, y, z] = position;
-  const caseMat = hlt(MAT_INSTRUMENT_CASE, highlighted);
-  const { text: displayValue, unit: displayUnit } = formatInstrumentReadout(value, unit, quantity);
-
+function Instrument({ cfg, labelKey, color, readout }) {
+  const { pos, rotY, w, h, d } = cfg;
+  const faceH = h * 0.86;
+  const scrW = w * 0.85;
+  const scrH = scrW / (SCR_W / SCR_H);
   return (
-    <group position={[x, y + height / 2, z]} rotation={[0, rotationY, 0]}>
+    <group position={[pos[0], TABLE_TOP_Y + h / 2, pos[1]]} rotation={[0, rotY, 0]}>
       <mesh castShadow receiveShadow>
-        <boxGeometry args={[width, height, depth]} />
-        <meshStandardMaterial {...caseMat} />
+        <boxGeometry args={[w, h, d]} />
+        <meshStandardMaterial {...MAT_INSTRUMENT_CASE} />
       </mesh>
-      <mesh position={[0, height * 0.08, -depth / 2 - 0.001]} rotation={[0, Math.PI, 0]}>
-        <planeGeometry args={[width * 0.92, height * 0.7]} />
+      <mesh position={[0, h * 0.036, d / 2 + 0.0005]}>
+        <planeGeometry args={[w * 0.94, faceH]} />
         <meshStandardMaterial {...MAT_INSTRUMENT_FACE} />
       </mesh>
-
-      <group position={[0, height * 0.12, -depth / 2 - 0.0025]} rotation={[0, Math.PI, 0]}>
-        <InstrumentScreen
-          width={width * 0.72}
-          height={height * 0.46}
-          value={displayValue}
-          unit={displayUnit}
-          label={label}
-          history={history}
-          accentColor={readoutColor}
-        />
+      <group position={[0, h * 0.11, d / 2 + 0.0015]}>
+        <InstrumentScreen width={scrW} height={scrH} labelKey={labelKey} color={color} readout={readout} />
       </group>
-
+      {[-1, 0, 1].map((k) => (
+        <mesh key={k} position={[k * w * 0.16, -h * 0.34, d / 2 + 0.0025]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.0045, 0.0045, 0.004, 14]} />
+          <meshStandardMaterial color="#2a313b" metalness={0.5} roughness={0.5} />
+        </mesh>
+      ))}
       {[-1, 1].map((s) => (
-        <mesh key={s} position={[s * width * 0.28, -height * 0.2, -depth / 2 - 0.006]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.005, 0.005, 0.012, 16]} />
+        <mesh key={s} position={[s * w * 0.28, 0.03 - h / 2, -d / 2 - 0.003]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.005, 0.005, 0.012, 12]} />
           <meshStandardMaterial {...MAT_TERMINAL} />
         </mesh>
       ))}
@@ -539,497 +402,566 @@ function InstrumentBox({
   );
 }
 
-function useBenchWirePoints({ v727Pos, v734Pos, v238Pos }) {
-  return useMemo(() => {
-    const tubeExit = [0, FEEDTHROUGH_TUBE_TOP_Y, 0];
-
-    const heaterLoop = [
-      tubeExit,
-      [-0.08, FEEDTHROUGH_TUBE_TOP_Y + 0.04, -0.05],
-      [v727Pos[0] + 0.03, v727Pos[1] + 0.08, v727Pos[2] - 0.02],
-      [v727Pos[0], v727Pos[1] + 0.03, v727Pos[2]],
-    ];
-
-    const thermometerLoop = [
-      tubeExit,
-      [0.08, FEEDTHROUGH_TUBE_TOP_Y + 0.04, -0.05],
-      [v734Pos[0] - 0.03, v734Pos[1] + 0.08, v734Pos[2] - 0.02],
-      [v734Pos[0], v734Pos[1] + 0.03, v734Pos[2]],
-    ];
-
-    const thermocoupleLoop = [
-      tubeExit,
-      [0.06, FEEDTHROUGH_TUBE_TOP_Y + 0.03, 0.06],
-      [v238Pos[0] - 0.02, v238Pos[1] + 0.08, v238Pos[2] - 0.03],
-      [v238Pos[0], v238Pos[1] + 0.03, v238Pos[2]],
-    ];
-
-    return { heaterLoop, thermometerLoop, thermocoupleLoop };
-  }, [v727Pos, v734Pos, v238Pos]);
-}
-
-const SCREEN_TEX_W = 768;
-const SCREEN_TEX_H = 452;
-const EMPTY_RUNS = [];
-const SCR_JITTER_PX = 2.2;
-
-function drawRunLegend(ctx, runs, rightX, baseY) {
-  ctx.font = "600 12px monospace";
-  ctx.textAlign = "right";
-  let cursor = rightX;
-  for (let i = runs.length - 1; i >= 0; i--) {
-    const run = runs[i];
-    const label = `R${i + 1}`;
-    ctx.globalAlpha = run.active ? 1 : 0.3;
-    ctx.fillStyle = run.color;
-    ctx.fillText(label, cursor, baseY);
-    const tw = ctx.measureText(label).width;
-    ctx.fillRect(cursor - tw - 12, baseY - 9, 8, 8);
-    cursor -= tw + 12 + 10;
-  }
-  ctx.globalAlpha = 1;
-  ctx.textAlign = "left";
-}
-
-function drawPanelFrame(ctx, box, { xMin, xMax, xTicks, range, unit }) {
-  const { x0, y0, w, h } = box;
-  const padL = 72;
-  const padR = 18;
-  const padT = 14;
-  const padB = 46;
-  const px0 = x0 + padL;
-  const px1 = x0 + w - padR;
-  const py0 = y0 + padT;
-  const py1 = y0 + h - padB;
-  const plotX = (t) => px0 + ((t - xMin) / (xMax - xMin)) * (px1 - px0);
-  const plotY = (v) => py1 - ((v - range.min) / (range.max - range.min)) * (py1 - py0);
-  const xStep = xTicks.length > 1 ? xTicks[1] - xTicks[0] : 1;
-
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = C.grid;
-  range.ticks.forEach((v) => {
-    ctx.beginPath();
-    ctx.moveTo(px0, plotY(v));
-    ctx.lineTo(px1, plotY(v));
-    ctx.stroke();
-  });
-  xTicks
-    .filter((t) => t > xMin)
-    .forEach((t) => {
-      ctx.beginPath();
-      ctx.moveTo(plotX(t), py0);
-      ctx.lineTo(plotX(t), py1);
-      ctx.stroke();
-    });
-
-  ctx.strokeStyle = C.axis;
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  range.ticks.forEach((v) => {
-    ctx.moveTo(px0 - 6, plotY(v));
-    ctx.lineTo(px0, plotY(v));
-  });
-  xTicks.forEach((t) => {
-    ctx.moveTo(plotX(t), py1);
-    ctx.lineTo(plotX(t), py1 + 6);
-  });
-  ctx.stroke();
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  range.ticks.forEach((v) => {
-    const m = v + range.step / 2;
-    if (m < range.max) {
-      ctx.moveTo(px0 - 3.5, plotY(m));
-      ctx.lineTo(px0, plotY(m));
-    }
-  });
-  xTicks.slice(0, -1).forEach((t) => {
-    ctx.moveTo(plotX(t + xStep / 2), py1);
-    ctx.lineTo(plotX(t + xStep / 2), py1 + 3.5);
-  });
-  ctx.stroke();
-
-  ctx.fillStyle = C.textMuted;
-  ctx.font = "12px monospace";
-  ctx.textAlign = "right";
-  range.ticks.forEach((v) => ctx.fillText(formatTick(v, range.step), px0 - 10, plotY(v) + 4));
-  ctx.textAlign = "center";
-  xTicks.forEach((t) => ctx.fillText(`${t}`, plotX(t), py1 + 20));
-
-  ctx.strokeStyle = C.axis;
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(px0, py0);
-  ctx.lineTo(px0, py1);
-  ctx.lineTo(px1, py1);
-  ctx.stroke();
-  ctx.lineWidth = 1;
-
-  ctx.fillStyle = C.text;
-  ctx.font = "600 14px monospace";
-  ctx.textAlign = "center";
-  ctx.fillText("T, K", (px0 + px1) / 2, py1 + 40);
-  ctx.save();
-  ctx.translate(x0 + 14, (py0 + py1) / 2);
-  ctx.rotate(-Math.PI / 2);
-  ctx.fillText(`ρ, ${unit}`, 0, 0);
-  ctx.restore();
-  ctx.textAlign = "left";
-
-  return { px0, px1, py0, py1, plotX, plotY };
-}
-
-function strokeSmooth(ctx, pts, color, width = 2) {
-  if (pts.length < 2) return;
-  ctx.beginPath();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  traceSmoothPath(ctx, pts);
-  ctx.stroke();
-}
-
-function drawRunMarker(ctx, run, pt, sc, r = 3.6) {
-  ctx.beginPath();
-  if (sc) {
-    const d = r * 1.4;
-    ctx.moveTo(pt.x, pt.y - d);
-    ctx.lineTo(pt.x + d, pt.y);
-    ctx.lineTo(pt.x, pt.y + d);
-    ctx.lineTo(pt.x - d, pt.y);
-    ctx.closePath();
-  } else {
-    ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-  }
-  ctx.fillStyle = run.color;
-  ctx.fill();
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = C.marker;
-  ctx.stroke();
-  ctx.lineWidth = 1;
-}
-
-function drawResistivityPanel(ctx, box, runs) {
-  const scale = getResistivityScale(runs);
-  const { series, maxValue } = buildSeries(runs, pointResistivityOhmCm, scale.factor);
-  const range = niceRange(0, series.length ? maxValue : RHO_EMPTY_Y_MAX, 7, { padBottom: 0.05, tickMin: 0 });
-  const f = drawPanelFrame(ctx, box, {
-    xMin: RT_X_MIN_K,
-    xMax: RT_X_MAX_K,
-    xTicks: RT_X_TICKS,
-    range,
-    unit: scale.unit,
-  });
-  const yZero = f.plotY(0);
-
-  ctx.strokeStyle = C.zeroLine;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(f.px0, yZero);
-  ctx.lineTo(f.px1, yZero);
-  ctx.stroke();
-
-  series.forEach(({ run, points }, si) => {
-    const off = seriesOffsetPx(si, series.length, SCR_JITTER_PX);
-    const pts = points.map((p) => ({ x: f.plotX(p.t), y: f.plotY(p.v) + off, sc: p.sc }));
-    strokeSmooth(ctx, pts, run.color, 2);
-    const r = markerRadius(pts.length, 3.6, 1.7);
-    pts.forEach((q) => drawRunMarker(ctx, run, q, q.sc, r));
-  });
-  ctx.lineWidth = 1;
-
-  if (series.length === 0) {
-    ctx.fillStyle = C.textMuted;
-    ctx.font = "12px monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("no data — record a point or start a sweep", (f.px0 + f.px1) / 2, (f.py0 + f.py1) / 2 - 20);
-    ctx.textAlign = "left";
-  }
-}
-
-function drawLaptopScreen(ctx, w, h, runs) {
-  ctx.fillStyle = C.paper;
-  ctx.fillRect(0, 0, w, h);
-
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "left";
-  ctx.fillStyle = C.text;
-  ctx.font = "600 15px monospace";
-  ctx.fillText("ρ(T)  0–300 K", 12, 20);
-  drawRunLegend(ctx, runs, w - 12, 20);
-
-  const fullBox = { x0: 10, y0: 30, w: w - 20, h: h - 40 };
-  drawResistivityPanel(ctx, fullBox, runs);
-}
-
-function LaptopScreenTexture({ width, height, runs }) {
-  const { canvas, texture } = useCanvasTexture(SCREEN_TEX_W, SCREEN_TEX_H);
-  const drawnForRef = useRef(null);
-
-  useEffect(() => {
-    texture.anisotropy = 8;
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.needsUpdate = true;
-  }, [texture]);
-
-  useFrame(() => {
-    if (drawnForRef.current === runs) return;
-    drawnForRef.current = runs;
-    drawLaptopScreen(canvas.getContext("2d"), canvas.width, canvas.height, runs);
-    texture.needsUpdate = true;
-  });
-
-  return (
-    <mesh>
-      <planeGeometry args={[width, height]} />
-      <meshBasicMaterial map={texture} toneMapped={false} />
-    </mesh>
-  );
-}
+const SCREEN_W = 1280;
+const SCREEN_H = 720;
+const LAPTOP_MIN_REDRAW_S = 1 / 30;
 
 const KEY_ROWS = [
-  { h: 0.72, keys: [1.5, ...Array(12).fill(1), 1.5] },
-  { h: 1, keys: [...Array(13).fill(1), 2] },
-  { h: 1, keys: [1.5, ...Array(12).fill(1), 1.5] },
-  { h: 1, keys: [1.75, ...Array(11).fill(1), 2.25] },
-  { h: 1, keys: [2.25, ...Array(10).fill(1), 2.75] },
-  { h: 1, keys: [1.25, 1, 1.25, 1.25, 6.25, 1.25, 1.25, 1.5] },
+  { h: 0.72, keys: [1.25, ...Array(12).fill(1), 1.25], mod: [0, 13] },
+  { h: 1, keys: [...Array(13).fill(1), 1.5], mod: [13] },
+  { h: 1, keys: [1.5, ...Array(12).fill(1), 1], mod: [0] },
+  { h: 1, keys: [1.75, ...Array(11).fill(1), 1.75], mod: [0, 12] },
+  { h: 1, keys: [2.25, ...Array(10).fill(1), 2.25], mod: [0, 11] },
+  { h: 1, keys: [1.5, 1.25, 1.25, 6.25, 1.25, 1.25, 1.75], mod: [0, 1, 2, 4, 5, 6] },
 ];
-const KEY_TOP_H = 0.0018;
-const KEY_COLOR = "#2c3138";
-const KEY_COLOR_MOD = "#22262c";
 
-function buildKeyLayout(areaW) {
-  const unit = areaW / 15;
-  const gap = unit * 0.1;
-  const keys = [];
-  let cursorZ = 0;
-  KEY_ROWS.forEach((row) => {
-    const rowD = row.h * unit;
-    let cursorX = -areaW / 2;
-    row.keys.forEach((units) => {
-      const kw = units * unit;
-      keys.push({ x: cursorX + kw / 2, z: cursorZ + rowD / 2, w: kw - gap, d: rowD - gap, mod: units !== 1 });
-      cursorX += kw;
-    });
-    cursorZ += rowD;
-  });
-  return { keys, depth: cursorZ };
+function makeKeycapGeometry() {
+  const r = 0.14;
+  const shape = new THREE.Shape();
+  const a = 0.5;
+  shape.moveTo(-a + r, -a);
+  shape.lineTo(a - r, -a);
+  shape.quadraticCurveTo(a, -a, a, -a + r);
+  shape.lineTo(a, a - r);
+  shape.quadraticCurveTo(a, a, a - r, a);
+  shape.lineTo(-a + r, a);
+  shape.quadraticCurveTo(-a, a, -a, a - r);
+  shape.lineTo(-a, -a + r);
+  shape.quadraticCurveTo(-a, -a, -a + r, -a);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 4 });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
 }
 
-function LaptopKeyboard({ areaWidth, position }) {
-  const { keys, depth } = useMemo(() => buildKeyLayout(areaWidth), [areaWidth]);
-  const meshRef = useRef(null);
+function Keyboard({ width, y, z = 0 }) {
+  const ref = useRef();
+  const geometry = useMemo(makeKeycapGeometry, []);
+  const keys = useMemo(() => {
+    const pitch = width / 14.5;
+    const gap = pitch * 0.09;
+    const rowDepths = KEY_ROWS.map((r) => r.h * pitch);
+    const total = rowDepths.reduce((a, b) => a + b, 0);
+    const list = [];
+    let zCursor = -total / 2;
+    KEY_ROWS.forEach((row, ri) => {
+      let xCursor = -width / 2;
+      const rd = rowDepths[ri];
+      row.keys.forEach((u, ki) => {
+        const kw = u * pitch;
+        const lift = (KEY_ROWS.length - 1 - ri) * 0.00022 + hash01(ri * 31 + ki) * 0.00012;
+        list.push({
+          x: xCursor + kw / 2,
+          z: zCursor + rd / 2,
+          w: kw - gap,
+          d: rd - gap,
+          h: 0.0032 + (ri === 0 ? -0.0006 : 0),
+          lift,
+          mod: row.mod.includes(ki),
+        });
+        xCursor += kw;
+      });
+      zCursor += rd;
+    });
+    return { list, total };
+  }, [width]);
 
   useLayoutEffect(() => {
-    const mesh = meshRef.current;
+    const mesh = ref.current;
     if (!mesh) return;
-    const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
-    keys.forEach((k, i) => {
-      dummy.position.set(k.x, 0, k.z - depth / 2);
-      dummy.scale.set(k.w, KEY_TOP_H, k.d);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      mesh.setColorAt(i, color.set(k.mod ? KEY_COLOR_MOD : KEY_COLOR));
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+    const col = new THREE.Color();
+    keys.list.forEach((k, i) => {
+      pos.set(k.x, k.lift, k.z);
+      scl.set(k.w, k.h, k.d);
+      m.compose(pos, q, scl);
+      mesh.setMatrixAt(i, m);
+      col.set(k.mod ? "#2a2f38" : "#171a20");
+      mesh.setColorAt(i, col);
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [keys, depth]);
+  }, [keys]);
 
+  const wellW = width + 0.008;
+  const wellD = keys.total + 0.008;
   return (
-    <instancedMesh ref={meshRef} args={[null, null, keys.length]} position={position} castShadow frustumCulled={false}>
-      <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color="#ffffff" metalness={0.2} roughness={0.55} />
-    </instancedMesh>
+    <group position={[0, y, z]}>
+      <mesh position={[0, 0.0003, 0]} receiveShadow>
+        <boxGeometry args={[wellW, 0.0008, wellD]} />
+        <meshStandardMaterial color="#0b0d11" roughness={0.8} metalness={0.2} />
+      </mesh>
+      <instancedMesh ref={ref} args={[geometry, undefined, keys.list.length]} position={[0, 0.0006, 0]} castShadow frustumCulled={false}>
+        <meshStandardMaterial {...MAT_KEYCAP} />
+      </instancedMesh>
+    </group>
   );
 }
 
-function LaptopTouchpad({ width, depth, position, baseT }) {
-  const rim = 0.0015;
-  const rimH = 0.0009;
-  const plateH = 0.0005;
-  const [px, , pz] = position;
+function Laptop3D() {
+  const { canvas, texture } = useCanvasTexture(SCREEN_W, SCREEN_H);
+  const key = useRef("");
+  const drawnAt = useRef(-1);
+  useFrame(({ clock }) => {
+    const now = clock.elapsedTime;
+    if (now - drawnAt.current < LAPTOP_MIN_REDRAW_S) return;
+    const s = useSimStore.getState();
+    const k = getChartSignature(s);
+    if (k === key.current) return;
+    key.current = k;
+    drawnAt.current = now;
+    drawChartScreen(canvas.getContext("2d"), SCREEN_W, SCREEN_H, s);
+    texture.needsUpdate = true;
+  });
+
+  const bw = 0.32;
+  const bd = 0.22;
+  const bt = 0.013;
+  const sh = 0.2;
+  const lidT = 0.006;
+  const tilt = (LAPTOP_TILT_DEG * Math.PI) / 180;
+  const kbW = bw * 0.86;
+  const screenW = bw * 0.91;
+  const screenH = (screenW * 9) / 16;
+
   return (
-    <group position={[px, 0, pz]}>
-      {/* Touchpad glass, sitting slightly below the surrounding rim so it reads as sunken */}
-      <mesh position={[0, baseT + plateH / 2, 0]} receiveShadow>
-        <boxGeometry args={[width, plateH, depth]} />
-        <meshStandardMaterial color="#8d95a0" metalness={0.25} roughness={0.28} />
-      </mesh>
-      {/* Bevelled rim made of four thin bars */}
+    <group position={LAPTOP_POS} rotation={[0, LAPTOP_ROT_Y, 0]}>
+      <RoundedBox args={[bw, bt, bd]} radius={0.003} smoothness={4} position={[0, bt / 2 + 0.001, 0]} castShadow receiveShadow>
+        <meshStandardMaterial {...MAT_LAPTOP_BODY} />
+      </RoundedBox>
       {[
-        [0, -(depth / 2 + rim / 2), width + rim * 2, rim],
-        [0, depth / 2 + rim / 2, width + rim * 2, rim],
-        [-(width / 2 + rim / 2), 0, rim, depth],
-        [width / 2 + rim / 2, 0, rim, depth],
-      ].map(([x, z, w, d], i) => (
-        <mesh key={i} position={[x, baseT + rimH / 2, z]}>
-          <boxGeometry args={[w, rimH, d]} />
-          <meshStandardMaterial {...MAT_LAPTOP_KEYBOARD} />
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ].map(([sx, sz], i) => (
+        <mesh key={i} position={[sx * (bw / 2 - 0.02), 0.0005, sz * (bd / 2 - 0.02)]}>
+          <cylinderGeometry args={[0.008, 0.008, 0.002, 12]} />
+          <meshStandardMaterial color="#14161a" roughness={0.9} />
+        </mesh>
+      ))}
+
+      <Keyboard width={kbW} y={bt + 0.001} z={-0.03} />
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[s * (bw / 2 - 0.012), bt + 0.0012, -0.03]}>
+          <boxGeometry args={[0.006, 0.0004, 0.09]} />
+          <meshStandardMaterial color="#1a1d23" roughness={0.7} />
+        </mesh>
+      ))}
+      <RoundedBox args={[bw * 0.3, 0.0012, bd * 0.24]} radius={0.0006} smoothness={3} position={[0, bt + 0.0016, bd / 2 - 0.045]} receiveShadow>
+        <meshStandardMaterial color="#7d8590" roughness={0.3} metalness={0.4} />
+      </RoundedBox>
+
+      <mesh position={[0, bt + 0.004, -bd / 2 + 0.004]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.0045, 0.0045, bw * 0.86, 16]} />
+        <meshStandardMaterial color="#1b1f26" metalness={0.6} roughness={0.4} />
+      </mesh>
+
+      <group position={[0, bt + 0.004, -bd / 2 + 0.004]} rotation={[-tilt, 0, 0]}>
+        <RoundedBox args={[bw, sh, lidT]} radius={0.003} smoothness={4} position={[0, sh / 2, -lidT / 2]} castShadow>
+          <meshStandardMaterial {...MAT_LAPTOP_BODY} />
+        </RoundedBox>
+        <mesh position={[0, sh / 2, 0.0005]}>
+          <boxGeometry args={[bw - 0.002, sh - 0.002, 0.0015]} />
+          <meshStandardMaterial {...MAT_LAPTOP_BEZEL} />
+        </mesh>
+        <mesh position={[0, sh / 2 + 0.002, 0.0015]}>
+          <planeGeometry args={[screenW, screenH]} />
+          <meshBasicMaterial map={texture} toneMapped={false} />
+        </mesh>
+        <mesh position={[0, sh - 0.005, 0.0015]}>
+          <circleGeometry args={[0.0013, 12]} />
+          <meshBasicMaterial color="#2b3440" />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+function Table() {
+  const legH = TABLE_TOP_Y - TABLE_THICKNESS;
+  return (
+    <group>
+      <mesh position={[0, TABLE_TOP_Y - TABLE_THICKNESS / 2, 0]} castShadow receiveShadow>
+        <boxGeometry args={[TABLE_WIDTH, TABLE_THICKNESS, TABLE_DEPTH]} />
+        <meshStandardMaterial {...MAT_BASE_WOOD} />
+      </mesh>
+      {[
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ].map(([sx, sz], i) => (
+        <mesh key={i} position={[sx * (TABLE_WIDTH / 2 - 0.05), legH / 2, sz * (TABLE_DEPTH / 2 - 0.05)]} castShadow receiveShadow>
+          <boxGeometry args={[0.05, legH, 0.05]} />
+          <meshStandardMaterial {...MAT_FRAME_METAL} />
         </mesh>
       ))}
     </group>
   );
 }
 
-export function Laptop({ position = LAPTOP_POSITION, rotationY = LAPTOP_ROTATION_Y, runs = EMPTY_RUNS }) {
-  const baseW = LAPTOP_BASE_WIDTH;
-  const baseD = LAPTOP_BASE_DEPTH;
-  const baseT = LAPTOP_BASE_THICKNESS;
-  const screenH = LAPTOP_SCREEN_HEIGHT;
-
-  const deckW = baseW * 0.86;
-  const keyAreaW = deckW - 0.006;
-  const { depth: keysDepth } = useMemo(() => buildKeyLayout(keyAreaW), [keyAreaW]);
-  const deckD = keysDepth + 0.006;
-  const deckBackZ = -baseD / 2 + 0.013;
-  const deckCenterZ = deckBackZ + deckD / 2;
-  const deckT = 0.0012;
-
-  const touchW = baseW * 0.3;
-  const touchD = baseD * 0.28;
-  const touchZ = deckBackZ + deckD + 0.0045 + touchD / 2 + 0.0015;
-
-  const hingeZ = -baseD / 2 + 0.004;
-
+function Napkin() {
   return (
-    <group position={position} rotation={[0, rotationY, 0]}>
-      {/* Aluminium chassis */}
-      <RoundedBox args={[baseW, baseT, baseD]} radius={0.0018} smoothness={3} position={[0, baseT / 2, 0]} castShadow receiveShadow>
-        <meshStandardMaterial {...MAT_LAPTOP_BODY} />
-      </RoundedBox>
-
-      {/* Keyboard deck + keycaps */}
-      <mesh position={[0, baseT + deckT / 2, deckCenterZ]} castShadow receiveShadow>
-        <boxGeometry args={[deckW, deckT, deckD]} />
-        <meshStandardMaterial {...MAT_LAPTOP_KEYBOARD} />
+    <group position={[NAPKIN_X, TABLE_TOP_Y, NAPKIN_Z]} rotation={[0, 0.5, 0]}>
+      <mesh position={[0, 0.0015, 0]} receiveShadow castShadow>
+        <boxGeometry args={[NAPKIN_SIZE, 0.003, NAPKIN_SIZE]} />
+        <meshStandardMaterial {...MAT_NAPKIN} />
       </mesh>
-      <LaptopKeyboard areaWidth={keyAreaW} position={[0, baseT + deckT + KEY_TOP_H / 2, deckCenterZ]} />
-
-      {/* Touchpad centred below the keyboard */}
-      <LaptopTouchpad width={touchW} depth={touchD} position={[0, 0, touchZ]} baseT={baseT} />
-
-      {/* Cylindrical hinge barrel + end knuckles */}
-      <group position={[0, baseT + 0.0015, hingeZ]}>
-        <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.0035, 0.0035, baseW * 0.74, 20]} />
-          <meshStandardMaterial {...MAT_FRAME_METAL} />
-        </mesh>
-        {[-1, 1].map((s) => (
-          <mesh key={s} position={[s * baseW * 0.4, 0, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-            <cylinderGeometry args={[0.0042, 0.0042, baseW * 0.12, 20]} />
-            <meshStandardMaterial {...MAT_LAPTOP_BODY} />
-          </mesh>
-        ))}
-      </group>
-
-      {/* Lid, tilted back at a natural laptop angle */}
-      <group position={[0, baseT + 0.0015, hingeZ]} rotation={[-(Math.PI / 2 - LAPTOP_SCREEN_OPEN_ANGLE), 0, 0]}>
-        {/* Outer aluminium shell */}
-        <RoundedBox args={[baseW, screenH, 0.004]} radius={0.0016} smoothness={3} position={[0, screenH / 2 + 0.003, -0.0035]} castShadow>
-          <meshStandardMaterial {...MAT_LAPTOP_BODY} />
-        </RoundedBox>
-        {/* Black front bezel */}
-        <mesh position={[0, screenH / 2 + 0.003, -0.00075]} castShadow>
-          <boxGeometry args={[baseW - 0.0006, screenH - 0.0006, 0.0015]} />
-          <meshStandardMaterial {...MAT_LAPTOP_BEZEL} />
-        </mesh>
-        {/* Webcam */}
-        <mesh position={[0, screenH * 0.985 + 0.003, 0.0004]}>
-          <circleGeometry args={[0.0013, 16]} />
-          <meshStandardMaterial color="#2a3a46" metalness={0.6} roughness={0.2} />
-        </mesh>
-        {/* Live graph display: slim side/top bezels, wider chin */}
-        <group position={[0, screenH * 0.53 + 0.003, 0.0004]}>
-          <LaptopScreenTexture width={baseW * 0.95} height={screenH * 0.88} runs={runs} />
-        </group>
-      </group>
+      <mesh position={[NAPKIN_SIZE * 0.3, 0.004, -NAPKIN_SIZE * 0.3]} rotation={[0.1, 0.4, 0.05]} receiveShadow>
+        <boxGeometry args={[NAPKIN_SIZE * 0.4, 0.0015, NAPKIN_SIZE * 0.4]} />
+        <meshStandardMaterial {...MAT_NAPKIN} />
+      </mesh>
     </group>
   );
 }
 
-export function ThermalConductivityApparatus({
-  phase = PHASE.IDLE,
-  gradientHeaterOn = false,
-  breakawayHeaterOn = false,
-  highlightedPart = null,
-  readouts = {},
-  runs = [],
-  solenoidCurrentA = 0,
-}) {
-  const is = (name) => highlightedPart === name;
+function HoistRig() {
+  const topY = HOIST_Y + 0.012;
+  const h = topY - TABLE_TOP_Y;
+  const armLen = Math.abs(HOIST_POST_Z);
+  return (
+    <group>
+      <mesh position={[0, TABLE_TOP_Y + 0.005, HOIST_POST_Z]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.035, 0.04, 0.01, 24]} />
+        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      </mesh>
+      <mesh position={[0, TABLE_TOP_Y + h / 2, HOIST_POST_Z]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.007, 0.007, h, 16]} />
+        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      </mesh>
+      <mesh position={[0, topY, HOIST_POST_Z / 2]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.005, 0.005, armLen, 12]} />
+        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      </mesh>
+      <mesh position={[0, HOIST_Y, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.009, 0.009, 0.006, 20]} />
+        <meshStandardMaterial {...MAT_BRASS_FITTING} />
+      </mesh>
+    </group>
+  );
+}
 
-  const v727Pos = [-0.32, CRYOSTAT_BASE_Y, -0.2];
-  const v734Pos = [0.3, CRYOSTAT_BASE_Y, -0.18];
-  const v238Pos = [0.28, CRYOSTAT_BASE_Y, 0.2];
-  const rhoPos = [0.52, CRYOSTAT_BASE_Y, 0.02];
+function SampleCarrier() {
+  const crystal = useRef();
+  const thread = useRef();
+  const shown = useRef(0);
+  const dir = useMemo(() => new THREE.Vector3(), []);
 
-  const { heaterLoop, thermometerLoop, thermocoupleLoop } = useBenchWirePoints({ v727Pos, v734Pos, v238Pos });
+  useFrame((_, dt) => {
+    const p = useSimStore.getState().lowerProgress;
+    const step = Math.min(dt, 0.1);
+    if (p >= shown.current) {
+      const gap = p - shown.current;
+      shown.current = gap < 1e-4 ? p : shown.current + gap * (1 - Math.exp(-step * 20));
+    } else {
+      shown.current = Math.max(p, shown.current - step * 0.5);
+    }
+    const [x, y, z] = samplePathPosition(shown.current);
+    if (crystal.current) {
+      crystal.current.position.set(x, y, z);
+      crystal.current.rotation.y = 0.2 + 0.6 * (1 - shown.current);
+    }
+    if (thread.current) {
+      const hx = 0;
+      const hy = HOIST_Y - 0.012;
+      const hz = 0;
+      dir.set(x - hx, y + CRYSTAL_T / 2 + 0.003 - hy, z - hz);
+      const len = dir.length();
+      thread.current.visible = shown.current > 0.001;
+      thread.current.position.set((x + hx) / 2, (y + CRYSTAL_T / 2 + 0.003 + hy) / 2, (z + hz) / 2);
+      thread.current.scale.set(1, len, 1);
+      thread.current.quaternion.setFromUnitVectors(UP, dir.normalize());
+    }
+  });
+
+  return (
+    <>
+      <mesh ref={thread} visible={false}>
+        <cylinderGeometry args={[0.0005, 0.0005, 1, 5]} />
+        <meshStandardMaterial color="#d9d4c7" roughness={0.9} />
+      </mesh>
+      <group ref={crystal}>
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[CRYSTAL_L, CRYSTAL_T, CRYSTAL_W]} />
+          <meshStandardMaterial {...MAT_BI_CRYSTAL} />
+        </mesh>
+        <mesh position={[0.001, CRYSTAL_T * 0.55, 0]} castShadow>
+          <boxGeometry args={[CRYSTAL_L * 0.62, CRYSTAL_T * 0.4, CRYSTAL_W * 0.66]} />
+          <meshStandardMaterial {...MAT_BI_STEP} />
+        </mesh>
+        <mesh position={[0.002, CRYSTAL_T * 0.85, 0]} castShadow>
+          <boxGeometry args={[CRYSTAL_L * 0.3, CRYSTAL_T * 0.25, CRYSTAL_W * 0.36]} />
+          <meshStandardMaterial {...MAT_BI_CRYSTAL} />
+        </mesh>
+        <mesh position={[0, CRYSTAL_T / 2 + 0.003, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.0022, 0.0004, 6, 14]} />
+          <meshStandardMaterial {...MAT_GOLD_LEAD} />
+        </mesh>
+      </group>
+    </>
+  );
+}
+
+function vesselProfile({ radius, baseY, wallTopY, neckBaseY, neckTopY, neckRadius, fillet = 0.01 }) {
+  const pts = [new THREE.Vector2(0.0005, baseY)];
+  pts.push(new THREE.Vector2(radius - fillet, baseY));
+  for (let i = 1; i <= 4; i++) {
+    const a = (i / 4) * (Math.PI / 2);
+    pts.push(new THREE.Vector2(radius - fillet + Math.sin(a) * fillet, baseY + fillet - Math.cos(a) * fillet));
+  }
+  pts.push(new THREE.Vector2(radius, wallTopY));
+  const steps = 14;
+  for (let i = 1; i <= steps; i++) {
+    const s = i / steps;
+    const e = s * 0.8 + 0.2 * s * s * (3 - 2 * s);
+    pts.push(new THREE.Vector2(radius + (neckRadius - radius) * e, wallTopY + (neckBaseY - wallTopY) * s));
+  }
+  pts.push(new THREE.Vector2(neckRadius, neckTopY));
+  return pts;
+}
+
+function makeBrushedMap() {
+  const w = 8;
+  const h = 1024;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  for (let y = 0; y < h; y++) {
+    const v = 0.45 + 0.45 * (0.65 * hash01(y * 1.7 + 3) + 0.35 * hash01(y * 0.31 + 9));
+    const g = Math.round(v * 255);
+    ctx.fillStyle = `rgb(${g},${g},${g})`;
+    ctx.fillRect(0, y, w, 1);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+const CUT_CENTER_PHI = Math.PI / 4;
+const CUT_HALF_ANGLE = 0.96;
+
+function Dewar() {
+  const cutaway = useSimStore((s) => s.shellCutaway);
+  const R = DEWAR_OUTER_RADIUS;
+  const feet = [Math.PI * 0.25, Math.PI * 0.92, Math.PI * 1.58];
+
+  const brushedMap = useMemo(makeBrushedMap, []);
+  const profile = useMemo(
+    () => vesselProfile({ radius: R, baseY: DEWAR_BASE_Y, wallTopY: DEWAR_TOP_Y, neckBaseY: NECK_BASE_Y, neckTopY: NECK_TOP_Y, neckRadius: NECK_RADIUS }),
+    [R],
+  );
+  const shellGeo = useMemo(
+    () =>
+      cutaway
+        ? new THREE.LatheGeometry(profile, 96, CUT_CENTER_PHI + CUT_HALF_ANGLE, TAU - 2 * CUT_HALF_ANGLE)
+        : new THREE.LatheGeometry(profile, 96),
+    [profile, cutaway],
+  );
 
   return (
     <group>
-      <LabBench />
+      <mesh geometry={shellGeo} castShadow receiveShadow>
+        <meshStandardMaterial {...MAT_CRYOSTAT_SHELL_SOLID} roughnessMap={brushedMap} side={THREE.DoubleSide} />
+      </mesh>
 
-      <ThermalCryostat highlighted={is("Cryostat")} solenoidEnergized={solenoidCurrentA > 0} />
-      <SampleAssembly gradientHeaterOn={gradientHeaterOn} breakawayHeaterOn={breakawayHeaterOn} highlighted={highlightedPart} />
+      <mesh position={[0, DEWAR_BASE_Y - 0.0066, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[R + 0.012, R + 0.012, 0.012, 64]} />
+        <meshStandardMaterial {...MAT_CRYOSTAT_BASE_PLATE} />
+      </mesh>
+      {feet.map((a, i) => (
+        <mesh key={i} position={[Math.cos(a) * 0.13, TABLE_TOP_Y + 0.009, Math.sin(a) * 0.13]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.014, 0.016, 0.018, 16]} />
+          <meshStandardMaterial {...MAT_FRAME_METAL} />
+        </mesh>
+      ))}
+      <mesh position={[0, DEWAR_BASE_Y - 0.013, 0]} castShadow>
+        <cylinderGeometry args={[0.02, 0.02, 0.003, 24]} />
+        <meshStandardMaterial {...MAT_BRASS_FITTING} />
+      </mesh>
 
-      <InstrumentBox
-        position={v727Pos}
-        rotationY={Math.PI * 0.15}
-        label="V7-27"
-        readoutColor="#0284c7"
-        value={readouts.v727?.value ?? 0}
-        unit={readouts.v727?.unit ?? "mV"}
-        history={readouts.v727?.history ?? []}
-        highlighted={is("V727")}
-      />
-      <InstrumentBox
-        position={v734Pos}
-        rotationY={-Math.PI * 0.25}
-        label="V7-34"
-        readoutColor="#48d68a"
-        value={readouts.v734?.value ?? 0}
-        unit={readouts.v734?.unit ?? "mV"}
-        history={readouts.v734?.history ?? []}
-        highlighted={is("V734")}
-      />
-      <InstrumentBox
-        position={v238Pos}
-        rotationY={Math.PI * 0.85}
-        width={0.15}
-        height={0.1}
-        label="V2-38"
-        readoutColor="#00d4b0"
-        value={readouts.v238?.value ?? 0}
-        unit={readouts.v238?.unit ?? "µV"}
-        history={readouts.v238?.history ?? []}
-        highlighted={is("V238")}
-      />
+      <mesh position={[0, NECK_TOP_Y, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
+        <torusGeometry args={[NECK_RADIUS + 0.007, 0.008, 12, 48]} />
+        <meshStandardMaterial {...MAT_GOLD_LEAD} />
+      </mesh>
+    </group>
+  );
+}
 
-      {/* ρ-meter (shown once the app supplies readouts.rho): self-ranging mΩ·cm / Ω·cm / sci. notation */}
-      {readouts.rho && (
-        <InstrumentBox
-          position={rhoPos}
-          rotationY={Math.PI * 0.8}
-          label="ρ-METER"
-          readoutColor="#ffb700"
-          quantity="resistivity"
-          value={readouts.rho.value ?? 0}
-          unit={readouts.rho.unit ?? "Ω·cm"}
-          history={readouts.rho.history ?? []}
-          highlighted={is("Rho")}
-        />
-      )}
+function Solenoid({ currentA }) {
+  const cutaway = useSimStore((s) => s.shellCutaway);
 
-      {/* Desktop laptop mirroring the ρ(T) sidebar chart (all 8 curves) */}
-      <Laptop runs={runs} />
+  const geometry = useMemo(() => {
+    const perTurn = 12;
+    const total = SOLENOID_TURN_COUNT * perTurn;
+    const span = SOLENOID_HEIGHT - 2 * SOLENOID_WIRE_RADIUS;
+    const pts = [];
+    for (let i = 0; i <= total; i++) {
+      const t = i / total;
+      const a = t * SOLENOID_TURN_COUNT * TAU;
+      pts.push(new THREE.Vector3(Math.cos(a) * SOLENOID_RADIUS, -span / 2 + t * span, Math.sin(a) * SOLENOID_RADIUS));
+    }
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), total, SOLENOID_WIRE_RADIUS, 6, false);
+  }, []);
 
-      {/* Fan-out wires from single central tube exit to each laboratory bench instrument */}
-      <RoutedWire points={heaterLoop} color={gradientHeaterOn ? "#ff6a3d" : "#e8c25a"} radius={0.0016} />
-      <RoutedWire points={thermometerLoop} color="#9aa4b2" radius={0.0014} />
-      <RoutedWire points={thermocoupleLoop} color="#00d4b0" radius={0.0014} />
+  const flangeGeo = useMemo(() => {
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, SOLENOID_RADIUS + 0.012, 0, TAU, false);
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, SOLENOID_RADIUS - 0.014, 0, TAU, true);
+    shape.holes.push(hole);
+    const g = new THREE.ExtrudeGeometry(shape, { depth: SOLENOID_FLANGE_THICKNESS, bevelEnabled: false, curveSegments: 48 });
+    g.rotateX(-Math.PI / 2);
+    return g;
+  }, []);
+
+  const k = Math.min(1, Math.max(0, currentA / MAX_SOLENOID_CURRENT_A));
+  const on = currentA > 0;
+  const yTop = SOLENOID_CENTER_Y + SOLENOID_HEIGHT / 2;
+  const yBot = SOLENOID_CENTER_Y - SOLENOID_HEIGHT / 2;
+
+  return (
+    <group>
+      <mesh geometry={geometry} position={[0, SOLENOID_CENTER_Y, 0]} castShadow>
+        <meshStandardMaterial {...MAT_SOLENOID_WIRE} emissive="#38bdf8" emissiveIntensity={on ? 0.15 + 0.9 * k : 0} />
+      </mesh>
+      <mesh position={[0, SOLENOID_CENTER_Y, 0]} renderOrder={RENDER_ORDER.SOLENOID_OVERLAY}>
+        <cylinderGeometry args={[SOLENOID_RADIUS - 0.003, SOLENOID_RADIUS - 0.003, SOLENOID_HEIGHT + SOLENOID_FLANGE_THICKNESS * 2, 48, 1, true]} />
+        <meshStandardMaterial {...MAT_SOLENOID_FORMER} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh geometry={flangeGeo} position={[0, yBot - SOLENOID_FLANGE_THICKNESS, 0]} castShadow receiveShadow>
+        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      </mesh>
+      <mesh geometry={flangeGeo} position={[0, yTop, 0]} castShadow receiveShadow>
+        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      </mesh>
+      <mesh position={[0, SOLENOID_CENTER_Y, 0]} renderOrder={RENDER_ORDER.SOLENOID_OVERLAY} visible={cutaway && on}>
+        <cylinderGeometry args={[SOLENOID_RADIUS * 0.92, SOLENOID_RADIUS * 0.92, SOLENOID_HEIGHT, 40, 1, true]} />
+        <meshBasicMaterial color="#38bdf8" transparent opacity={0.04 + 0.16 * k} depthWrite={false} side={THREE.DoubleSide} />
+      </mesh>
+      <pointLight position={[0, SOLENOID_CENTER_Y + 0.02, 0]} color="#38bdf8" intensity={cutaway && on ? 0.15 + 0.9 * k : 0} distance={0.3} decay={2} />
+    </group>
+  );
+}
+
+function SampleStage() {
+  const h = PAD_TOP_Y - DEWAR_FLOOR_Y;
+  return (
+    <group>
+      <mesh position={[0, DEWAR_FLOOR_Y + 0.0015, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.016, 0.016, 0.003, 32]} />
+        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      </mesh>
+      <mesh position={[0, DEWAR_FLOOR_Y + h / 2, 0]} castShadow>
+        <cylinderGeometry args={[STAGE_POST_RADIUS, STAGE_POST_RADIUS, h, 16]} />
+        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      </mesh>
+      <mesh position={[0, PAD_TOP_Y - 0.00075, 0]} castShadow>
+        <cylinderGeometry args={[0.011, 0.011, 0.0015, 24]} />
+        <meshStandardMaterial {...MAT_BRASS_FITTING} />
+      </mesh>
+      {PIN_X.map((x, i) => (
+        <mesh key={i} position={[x, PAD_TOP_Y + 0.0008, 0]}>
+          <sphereGeometry args={[0.0011, 10, 10]} />
+          <meshStandardMaterial {...MAT_GOLD_LEAD} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+const COIL_LEAD_R = SOLENOID_RADIUS + 0.016;
+const COIL_LEAD_Z = 0.006;
+
+function useLeads() {
+  return useMemo(() => {
+    const floor = DEWAR_FLOOR_Y;
+    const yTop = SOLENOID_CENTER_Y + SOLENOID_HEIGHT / 2;
+    const yBot = SOLENOID_CENTER_Y - SOLENOID_HEIGHT / 2;
+
+    const sampleTargets = [
+      { inst: INSTR.source, side: -1 },
+      { inst: INSTR.nano, side: -1 },
+      { inst: INSTR.nano, side: 1 },
+      { inst: INSTR.source, side: 1 },
+    ];
+    const colors = [LEAD_COLORS.iPlus, LEAD_COLORS.vPlus, LEAD_COLORS.vMinus, LEAD_COLORS.iMinus];
+    const sample = PIN_X.map((px, i) => {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      const dx = 0.013 * Math.cos(a);
+      const dz = 0.013 * Math.sin(a);
+      const top = [
+        [px, PAD_TOP_Y + 0.002, 0],
+        [px * 0.6 + dx * 0.4, PAD_TOP_Y - 0.004, dz * 0.4],
+        [dx, PAD_TOP_Y - 0.01, dz],
+        [dx, floor + 0.004, dz],
+      ];
+      const { inst, side } = sampleTargets[i];
+      return { points: routeUnder(top, inst, side), color: colors[i], radius: 0.0014 };
+    });
+
+    const coilTop = [
+      [SOLENOID_RADIUS, yTop - 0.0025, 0],
+      [SOLENOID_RADIUS + 0.008, yTop - 0.0025, 0.002],
+      [COIL_LEAD_R, yTop - 0.0035, COIL_LEAD_Z * 0.7],
+      [COIL_LEAD_R, floor + 0.02, COIL_LEAD_Z],
+      [COIL_LEAD_R, floor + 0.004, COIL_LEAD_Z],
+    ];
+    const coilBottom = [
+      [SOLENOID_RADIUS, yBot + 0.0025, 0],
+      [SOLENOID_RADIUS + 0.008, yBot + 0.0025, -0.002],
+      [COIL_LEAD_R, yBot + 0.0025, -COIL_LEAD_Z * 0.7],
+      [COIL_LEAD_R, floor + 0.004, -COIL_LEAD_Z],
+    ];
+    const coil = [
+      { points: routeUnder(coilTop, INSTR.psu, 1), color: LEAD_COLORS.coilTop, radius: 0.0016 },
+      { points: routeUnder(coilBottom, INSTR.psu, -1), color: LEAD_COLORS.coilBottom, radius: 0.0016 },
+    ];
+    return [...sample, ...coil];
+  }, []);
+}
+
+function CoilBushings() {
+  return (
+    <>
+      {[COIL_LEAD_Z, -COIL_LEAD_Z].map((z) => (
+        <mesh key={z} position={[COIL_LEAD_R, DEWAR_BASE_Y - 0.005, z]} castShadow>
+          <cylinderGeometry args={[0.0045, 0.0045, 0.014, 16]} />
+          <meshStandardMaterial {...MAT_BRASS_FITTING} />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
+export function CryostatApparatus({ solenoidCurrentA = 0 }) {
+  const leads = useLeads();
+  return (
+    <group>
+      <Table />
+      <Napkin />
+      <HoistRig />
+
+      <Dewar />
+      <Solenoid currentA={solenoidCurrentA} />
+      <SampleStage />
+      <CoilBushings />
+      <SampleCarrier />
+
+      {leads.map((l, i) => (
+        <RoutedWire key={i} points={l.points} color={l.color} radius={l.radius} />
+      ))}
+
+      <Instrument cfg={INSTR.source} labelKey="instSource" color="#f87171" readout={READOUT.source} />
+      <Instrument cfg={INSTR.nano} labelKey="instNano" color="#48d68a" readout={READOUT.nano} />
+      <Instrument cfg={INSTR.psu} labelKey="instPsu" color="#38bdf8" readout={READOUT.psu} />
+
+      <Laptop3D />
     </group>
   );
 }

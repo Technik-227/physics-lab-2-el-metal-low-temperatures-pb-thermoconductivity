@@ -1,239 +1,195 @@
-// useSimulationSocket.js
-
-import { useRef, useCallback, useEffect } from "react";
-import { useThermalStore } from "../store";
+import { useEffect } from "react";
+import { useSimStore, setTransport } from "../store";
 import { CMD, EVT } from "../constants";
 
-const DEFAULT_WS_URL = "ws://localhost:8080/ws/thermal";
+const WS_PATH = "/ws/schubnikov";
+const LOCAL_WS_URL = `ws://localhost:8080${WS_PATH}`;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1", ""]);
+const BASE_DELAY_MS = 1000;
+const MAX_DELAY_MS = 15000;
+const GATE_TIMEOUT_MS = 2000;
 
-function resolveWsUrl() {
-  let rawUrl = process.env.REACT_APP_THERMAL_WS_URL || "";
+const STATE_CMDS = new Set([CMD.SET_CURVE, CMD.SET_FIELD, CMD.START_SWEEP, CMD.STEP, CMD.STOP, CMD.RESET]);
 
-  if (!rawUrl) {
-    console.warn("REACT_APP_THERMAL_WS_URL is undefined. Falling back to default:", DEFAULT_WS_URL);
-    return DEFAULT_WS_URL;
-  }
+const backoffMs = (attempt) => {
+  const base = Math.min(BASE_DELAY_MS * 2 ** Math.min(attempt - 1, 10), MAX_DELAY_MS);
+  return Math.round(base * (0.75 + Math.random() * 0.5));
+};
 
-  let formattedUrl = rawUrl.trim();
+const toWsScheme = (url) => url.replace(/^http(s?):/i, "ws$1:");
 
-  if (formattedUrl.startsWith("https://")) {
-    formattedUrl = formattedUrl.replace("https://", "wss://");
-  } else if (formattedUrl.startsWith("http://")) {
-    formattedUrl = formattedUrl.replace("http://", "ws://");
-  } else if (!formattedUrl.startsWith("wss://") && !formattedUrl.startsWith("ws://")) {
-    formattedUrl = "wss://" + formattedUrl;
-  }
+const ENV_READERS = [
+  () => process.env.REACT_APP_THERMAL_WS_URL,
+  () => import.meta.env.REACT_APP_THERMAL_WS_URL,
+  () => import.meta.env.VITE_WS_URL,
+];
 
+function normalizeWsUrl(raw) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().replace(/^["']+|["']+$/g, "");
+  if (!cleaned) return "";
+  let url;
   try {
-    const urlObj = new URL(formattedUrl);
-    if (urlObj.pathname === "/" || urlObj.pathname === "") {
-      urlObj.pathname = "/ws/thermal";
-    }
-    return urlObj.toString();
+    url = new URL(toWsScheme(cleaned));
   } catch {
-    if (!formattedUrl.includes("/ws/thermal")) {
-      formattedUrl = formattedUrl.replace(/\/$/, "") + "/ws/thermal";
-    }
-    return formattedUrl;
+    return "";
   }
+  if (url.protocol !== "ws:" && url.protocol !== "wss:") return "";
+  if (url.pathname === "" || url.pathname === "/") url.pathname = WS_PATH;
+  return url.toString();
 }
 
-const MAX_RECONNECT_ATTEMPTS = 8;
-const BASE_BACKOFF_MS = 500;
-const MAX_BACKOFF_MS = 15000;
-
-export function useThermalSocket() {
-  const wsRef = useRef(null);
-  const reconnectTimerRef = useRef(null);
-  const attemptRef = useRef(0);
-  const manuallyClosedRef = useRef(false);
-
-  const sendRef = useRef(null);
-  if (sendRef.current === null) {
-    sendRef.current = (type, payload) => {
-      const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-      try {
-        ws.send(JSON.stringify({ type, payload: payload ?? {} }));
-        return true;
-      } catch {
-        return false;
-      }
-    };
-  }
-
-  const connect = useCallback(() => {
-    if (reconnectTimerRef.current) {
-      clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-    }
-
-    const existing = wsRef.current;
-    if (existing && (existing.readyState === WebSocket.CONNECTING || existing.readyState === WebSocket.OPEN)) {
-      return;
-    }
-
-    manuallyClosedRef.current = false;
-    useThermalStore.getState().setConnectionStatus("connecting");
-
-    let ws;
+function readEnvUrl() {
+  for (const read of ENV_READERS) {
+    let value = "";
     try {
-      ws = new WebSocket(resolveWsUrl());
+      value = read();
     } catch {
-      useThermalStore.getState().setConnectionStatus("closed");
-      return;
+      value = "";
     }
-    wsRef.current = ws;
+    const url = normalizeWsUrl(value);
+    if (url) return url;
+  }
+  return "";
+}
 
-    ws.onopen = () => {
-      attemptRef.current = 0;
-      const s = useThermalStore.getState();
-      s.setConnectionStatus("open");
-      s.setReconnectInfo({ attempt: 0, max: MAX_RECONNECT_ATTEMPTS });
+export function resolveWsUrl() {
+  const explicit = readEnvUrl();
+  if (explicit) return explicit;
+  if (typeof window === "undefined" || !window.location) return LOCAL_WS_URL;
+  const { protocol, host, hostname } = window.location;
+  if (LOCAL_HOSTS.has(hostname)) return LOCAL_WS_URL;
+  return `${protocol === "https:" ? "wss:" : "ws:"}//${host}${WS_PATH}`;
+}
 
-      s.setTransport(sendRef.current);
-      s.syncStateToServer();
-    };
+export function useBackendLink() {
+  useEffect(() => {
+    const url = resolveWsUrl();
+    if (!url) return undefined;
 
-    ws.onmessage = (event) => {
-      let msg;
+    const store = useSimStore.getState();
+    let ws = null;
+    let attempt = 0;
+    let timer = null;
+    let disposed = false;
+
+    let seq = 0;
+    let stateGate = 0;
+    let gateAt = 0;
+
+    const connect = () => {
+      if (disposed) return;
+      timer = null;
+      store.setConnectionStatus("connecting");
+
+      let sock;
       try {
-        msg = JSON.parse(event.data);
+        sock = new WebSocket(url);
       } catch {
+        store.setConnectionStatus("closed");
         return;
       }
-      if (!msg || typeof msg !== "object") return;
+      ws = sock;
+      const isCurrent = () => !disposed && ws === sock;
 
-      const type = typeof msg.type === "string" ? msg.type.toUpperCase() : EVT.STATE;
-      const body = msg.data !== undefined ? msg.data : msg.payload;
+      const send = (type, payload) => {
+        if (!isCurrent() || sock.readyState !== WebSocket.OPEN) return false;
+        const n = seq + 1;
+        try {
+          sock.send(JSON.stringify({ type, payload, seq: n }));
+        } catch {
+          return false;
+        }
+        seq = n;
+        if (STATE_CMDS.has(type)) {
+          stateGate = n;
+          gateAt = performance.now();
+        }
+        return true;
+      };
 
-      const store = useThermalStore.getState();
-      switch (type) {
-        case EVT.STATE:
-        case EVT.DATA:
-          store.applyServerFrame(body ?? msg);
-          break;
-        case EVT.ARRAY_BUFFER:
-          store.applyCurveBuffer({
-            data: typeof msg.data === "string" ? msg.data : body,
-            aux: msg.aux,
-            meta: msg.meta,
-          });
-          break;
-        case "POINT":
-        case EVT.POINT_RECORDED:
-          store.addRecordedPoint(body);
-          break;
-        case EVT.PHASE_CHANGE:
-        case EVT.SWEEP_COMPLETE:
-          break;
-        case EVT.ERROR:
-          console.warn("thermal server error:", body);
-          break;
-        default:
-          break;
-      }
+      sock.onopen = () => {
+        if (!isCurrent()) return;
+        attempt = 0;
+        seq = 0;
+        stateGate = 0;
+        setTransport(send);
+
+        send(CMD.SET_FIELD, { fieldH: useSimStore.getState().fieldH });
+
+        store.setConnectionStatus("open");
+        store.setReconnectInfo({ attempt: 0 });
+      };
+
+      sock.onmessage = (ev) => {
+        if (!isCurrent()) return;
+        let msg;
+        try {
+          msg = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        if (!msg || msg.type !== EVT.STATE || !msg.payload || typeof msg.payload !== "object") return;
+
+        const frame = msg.payload;
+        if (typeof frame.ack === "number" && frame.ack < stateGate && performance.now() - gateAt < GATE_TIMEOUT_MS) {
+          if (Array.isArray(frame.points) && frame.points.length) {
+            useSimStore.getState().appendSweepPoints(frame.points, frame.curve);
+          }
+          return;
+        }
+        useSimStore.getState().applyServerFrame(frame);
+      };
+
+      sock.onclose = () => {
+        if (ws !== sock) return;
+        ws = null;
+        setTransport(null);
+        store.handleDisconnect();
+
+        if (disposed) {
+          store.setConnectionStatus("closed");
+          return;
+        }
+        attempt += 1;
+        store.setReconnectInfo({ attempt });
+        store.setConnectionStatus("connecting");
+        timer = setTimeout(connect, backoffMs(attempt));
+      };
+
+      sock.onerror = () => {
+        try {
+          sock.close();
+        } catch {
+        }
+      };
     };
 
-    ws.onclose = () => {
-      const s = useThermalStore.getState();
-      s.setConnectionStatus("closed");
-      s.clearTransport();
-      if (wsRef.current === ws) wsRef.current = null;
-
-      if (manuallyClosedRef.current) return;
-      if (attemptRef.current >= MAX_RECONNECT_ATTEMPTS) return;
-
-      const attempt = attemptRef.current + 1;
-      attemptRef.current = attempt;
-      s.setReconnectInfo({ attempt, max: MAX_RECONNECT_ATTEMPTS });
-
-      const base = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** (attempt - 1));
-      const delay = base * (0.7 + Math.random() * 0.6);
-      reconnectTimerRef.current = setTimeout(connect, delay);
+    const retryNow = () => {
+      if (disposed || ws || timer === null) return;
+      clearTimeout(timer);
+      connect();
     };
 
-    ws.onerror = () => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") retryNow();
     };
-  }, []);
 
-  const send = useCallback((type, payload) => sendRef.current(type, payload), []);
+    window.addEventListener("online", retryNow);
+    document.addEventListener("visibilitychange", onVisibility);
 
-  const setBaseTemp = useCallback((temperatureK) => useThermalStore.getState().setTargetTemperatureK(temperatureK), []);
-  const setGradientHeater = useCallback((on, tempK) => useThermalStore.getState().setGradientHeater(on, tempK), []);
-  const setBreakawayHeater = useCallback((on) => useThermalStore.getState().setBreakawayHeater(on), []);
-  const setSolenoidCurrent = useCallback((currentA) => useThermalStore.getState().setSolenoidCurrentA(currentA), []);
-  const startSweep = useCallback(() => useThermalStore.getState().startSweep(), []);
-  const stop = useCallback(() => useThermalStore.getState().stopSweep(), []);
-  const resetBackend = useCallback(() => useThermalStore.getState().resetRun(), []);
-  const recordPointOnServer = useCallback(() => send(CMD.RECORD_POINT, {}), [send]);
-
-  const safeClose = useCallback((ws) => {
-    if (!ws) return;
-    ws.onopen = null;
-    ws.onmessage = null;
-    ws.onclose = null;
-    ws.onerror = null;
-    if (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN) {
-      try {
-        ws.close();
-      } catch {
-        
-      }
-    }
-  }, []);
-
-  const disconnect = useCallback(() => {
-    manuallyClosedRef.current = true;
-    if (reconnectTimerRef.current) {
-      clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-    }
-    safeClose(wsRef.current);
-    wsRef.current = null;
-    useThermalStore.getState().clearTransport();
-    useThermalStore.getState().setConnectionStatus("closed");
-  }, [safeClose]);
-
-  const reconnect = useCallback(() => {
-    attemptRef.current = 0;
     connect();
-  }, [connect]);
-
-  useEffect(() => {
-    connect();
-
-    const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        const ws = wsRef.current;
-        if (!ws || ws.readyState === WebSocket.CLOSED) reconnect();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("online", reconnect);
 
     return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("online", reconnect);
-      manuallyClosedRef.current = true;
-      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-      safeClose(wsRef.current);
-      wsRef.current = null;
-      useThermalStore.getState().clearTransport();
+      disposed = true;
+      window.removeEventListener("online", retryNow);
+      document.removeEventListener("visibilitychange", onVisibility);
+      clearTimeout(timer);
+      setTransport(null);
+      const sock = ws;
+      ws = null;
+      if (sock) sock.close();
+      store.setConnectionStatus("closed");
     };
-  }, [connect, reconnect, safeClose]);
-
-  return {
-    send,
-    setBaseTemp,
-    setGradientHeater,
-    setBreakawayHeater,
-    setSolenoidCurrent,
-    startSweep,
-    stop,
-    resetBackend,
-    recordPointOnServer,
-    disconnect,
-    reconnect,
-  };
+  }, []);
 }

@@ -1,207 +1,208 @@
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
+import { Analytics } from "@vercel/analytics/react";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 
-import { useThermalStore, selectInstrumentHistory } from "./store";
 import { useDomainLock } from "./Hooks/useDomainLock";
-import { useThermalSocket } from "./Hooks/useSimulationSocket";
+import { useBackendLink } from "./Hooks/useSimulationSocket";
+import { useSimStore } from "./store";
 import { Scene3D } from "./Scene3D";
-import { ControlPanel } from "../Components/Components/Controlpanel";
-import { HardwareReadouts } from "../Components/Components/Hardwarereadouts";
-import { ResistivityChart } from "../Components/Components/ResistivityChart";
-import { ResultsPanel } from "../Components/Components/ResultsPanel";
+import { Sidebar } from "./Components/Sidebar";
+import { ResultsPanel } from "./Components/ResultsPanel";
 import { TermsModal } from "./Tabs/TermsModal";
 import { SettingsModal } from "./Tabs/SettingsModal";
 import { AboutModal } from "./Tabs/AboutModal";
 
 import { T, S } from "./styles";
 import { PHASE } from "./constants";
-import { TRANSLATIONS } from "./translations";
+import { getTranslations, t as translate } from "./translations";
 
-export default function ThermalConductivityLabMain() {
+function useBreakpoint() {
+  const read = () => {
+    const w = typeof window === "undefined" ? 1440 : window.innerWidth;
+    return w >= 1200 ? "wide" : w >= 900 ? "medium" : "narrow";
+  };
+  const [bp, setBp] = useState(read);
+  useEffect(() => {
+    const onResize = () => setBp(read());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return bp;
+}
+
+const GRID_COLUMNS = {
+  wide: "minmax(260px, 300px) minmax(0, 1fr) minmax(360px, 440px)",
+  medium: "minmax(220px, 250px) minmax(0, 1fr) minmax(300px, 340px)",
+  narrow: "minmax(0, 1fr)",
+};
+
+const headerBtn = (open) => ({
+  background: open ? T.input : "transparent",
+  border: `1px solid ${T.borderMid}`,
+  borderRadius: 6,
+  color: T.textMut,
+  fontSize: 12,
+  padding: "6px 10px",
+  cursor: "pointer",
+});
+
+export default function Main() {
   useDomainLock();
-  useThermalSocket();
+  useBackendLink();
 
+  const breakpoint = useBreakpoint();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
 
-  const language = useThermalStore((s) => s.language);
-  const L = TRANSLATIONS[language] || TRANSLATIONS.en;
+  const language = useSimStore((s) => s.language);
+  const L = getTranslations(language);
 
-  const phase = useThermalStore((s) => s.phase);
-  const connectionStatus = useThermalStore((s) => s.connectionStatus);
-  const temperatureK = useThermalStore((s) => s.temperatureK);
-  const targetTemperatureK = useThermalStore((s) => s.targetTemperatureK);
-  const fieldOe = useThermalStore((s) => s.fieldOe);
-  const criticalFieldOe = useThermalStore((s) => s.criticalFieldOe);
-  const isSuperconducting = useThermalStore((s) => s.isSuperconducting);
-  const gradientHeaterOn = useThermalStore((s) => s.gradientHeaterOn);
-  const gradientTempK = useThermalStore((s) => s.gradientTempK);
-  const breakawayHeaterOn = useThermalStore((s) => s.breakawayHeaterOn);
-  const solenoidCurrentA = useThermalStore((s) => s.solenoidCurrentA);
-  const deltaTK = useThermalStore((s) => s.deltaTK);
-  const resistanceOhm = useThermalStore((s) => s.resistanceOhm);
-  const rho = useThermalStore((s) => s.rho);
-  const powerW = useThermalStore((s) => s.powerW);
-  const overload = useThermalStore((s) => s.overload);
-  const thermometerOhm = useThermalStore((s) => s.thermometerOhm);
-  const thermometerCurrentUA = useThermalStore((s) => s.thermometerCurrentUA);
-  const voltmeterV727mV = useThermalStore((s) => s.voltmeterV727mV);
-  const voltmeterV734mV = useThermalStore((s) => s.voltmeterV734mV);
-  const voltmeterV238uV = useThermalStore((s) => s.voltmeterV238uV);
-  const sweepProgress = useThermalStore((s) => s.sweepProgress);
-  const liveHistory = useThermalStore((s) => s.liveHistory);
+  useEffect(() => {
+    document.title = L.appTitle;
+    document.documentElement.lang = language;
+  }, [L, language]);
 
-  const runs = useThermalStore((s) => s.runs);
-  const activeRunIndex = useThermalStore((s) => s.activeRunIndex);
+  const phase = useSimStore((s) => s.phase);
+  const shellCutaway = useSimStore((s) => s.shellCutaway);
+  const setShellCutaway = useSimStore((s) => s.setShellCutaway);
+  const solenoidCurrentA = useSimStore((s) => s.solenoidCurrentA);
+  const connectionStatus = useSimStore((s) => s.connectionStatus);
+  const reconnectInfo = useSimStore((s) => s.reconnectInfo);
 
-  const setTargetTemperatureK = useThermalStore((s) => s.setTargetTemperatureK);
-  const setGradientHeater = useThermalStore((s) => s.setGradientHeater);
-  const setBreakawayHeater = useThermalStore((s) => s.setBreakawayHeater);
-  const setSolenoidCurrentA = useThermalStore((s) => s.setSolenoidCurrentA);
-  const recordPoint = useThermalStore((s) => s.recordPoint);
-  const startSweep = useThermalStore((s) => s.startSweep);
-  const stopSweep = useThermalStore((s) => s.stopSweep);
-  const resetRun = useThermalStore((s) => s.resetRun);
-  const switchRun = useThermalStore((s) => s.switchRun);
-  const toggleRunVisibility = useThermalStore((s) => s.toggleRunVisibility);
-  const clearRun = useThermalStore((s) => s.clearRun);
-  const clearAllRuns = useThermalStore((s) => s.clearAllRuns);
-  const beginParamDrag = useThermalStore((s) => s.beginParamDrag);
-  const endParamDrag = useThermalStore((s) => s.endParamDrag);
+  const startSweep = useSimStore((s) => s.startSweep);
+  const stepSweep = useSimStore((s) => s.stepSweep);
+  const reset = useSimStore((s) => s.reset);
+  const setCurve = useSimStore((s) => s.setCurve);
+  const setFieldH = useSimStore((s) => s.setFieldH);
 
   const statusLabel =
-    phase === PHASE.SWEEPING ? L.statusSweeping : phase === PHASE.MANUAL ? L.statusManual : L.statusIdle;
-  const isActive = phase !== PHASE.IDLE;
+    phase === PHASE.LOWERING_SAMPLE
+      ? L.statusLowering
+      : phase === PHASE.MEASURING
+      ? L.statusMeasuring
+      : phase === PHASE.COMPLETED
+      ? L.statusCompleted
+      : L.statusReady;
 
-  const instrumentHistories = useMemo(() => selectInstrumentHistory({ liveHistory }), [liveHistory]);
+  const isActive = phase === PHASE.LOWERING_SAMPLE || phase === PHASE.MEASURING;
+  const isDone = phase === PHASE.COMPLETED;
 
-  const instrumentReadouts = useMemo(
-    () => ({
-      v727: { value: voltmeterV727mV, unit: "mV", history: instrumentHistories.v727 },
-      v734: { value: voltmeterV734mV, unit: "mV", history: instrumentHistories.v734 },
-      v238: { value: voltmeterV238uV, unit: "µV", history: instrumentHistories.v238 },
-      rho: { value: overload ? NaN : rho, quantity: "resistivity", history: instrumentHistories.rho },
-    }),
-    [voltmeterV727mV, voltmeterV734mV, voltmeterV238uV, rho, overload, instrumentHistories],
-  );
+  const linkLabel =
+    connectionStatus === "open"
+      ? L.linkServer
+      : connectionStatus === "connecting"
+      ? reconnectInfo.attempt > 0
+        ? translate(L, "linkReconnecting", { attempt: reconnectInfo.attempt })
+        : L.linkConnecting
+      : L.linkOffline;
+  const linkColor = connectionStatus === "open" ? T.green : connectionStatus === "connecting" ? T.accent : "#ef4444";
 
   return (
     <div style={S.app}>
-      <header style={S.header} className="lab-header">
+      <header style={{ ...S.header, flexWrap: "wrap", rowGap: 8 }} className="lab-header">
         <div style={S.accentBar} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 10, letterSpacing: "0.15em", textTransform: "uppercase", color: T.accent, marginBottom: 4 }}>
             {L.labNumber}
           </div>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600, letterSpacing: "0.03em" }}>{L.appTitle}</h1>
+          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600, letterSpacing: "0.03em" }}>
+            {L.appTitle}
+          </h1>
         </div>
 
-        <div style={{ display: "flex", alignItems: "stretch", border: `1px solid ${T.borderMid}`, borderRadius: 6, overflow: "hidden", fontFamily: T.mono }}>
-          <button onClick={() => setSettingsOpen(true)} style={{ background: settingsOpen ? T.input : "transparent", border: "none", borderRight: `1px solid ${T.borderMid}`, color: T.textMut, fontSize: 12, padding: "6px 12px", cursor: "pointer", whiteSpace: "nowrap" }}>
-            {L.btnSettings ? `⚙ ${L.btnSettings}` : "⚙ Settings"}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button onClick={() => setTermsOpen(true)} style={headerBtn(termsOpen)}>
+            {L.btnTerms}
           </button>
-          <button onClick={() => setAboutOpen(true)} style={{ background: aboutOpen ? T.input : "transparent", border: "none", borderRight: `1px solid ${T.borderMid}`, color: T.textMut, fontSize: 12, padding: "6px 12px", cursor: "pointer", whiteSpace: "nowrap" }}>
-            {L.btnAbout || "About the Project"}
+          <button onClick={() => setAboutOpen(true)} style={headerBtn(aboutOpen)}>
+            {L.btnAbout}
           </button>
-          <button onClick={() => setTermsOpen(true)} style={{ background: termsOpen ? T.input : "transparent", border: "none", color: T.textMut, fontSize: 12, padding: "6px 12px", cursor: "pointer", whiteSpace: "nowrap" }}>
-            {L.btnTerms || "Terms of Service"}
+          <button onClick={() => setSettingsOpen(true)} style={headerBtn(settingsOpen)}>
+            {L.btnSettings}
           </button>
         </div>
 
-        <div style={{ padding: "4px 10px", borderRadius: 4, background: isActive ? "rgba(72,214,138,0.15)" : T.input, color: isActive ? T.green : T.textDim, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>
+        <div style={{ fontSize: 10, color: linkColor, fontFamily: T.mono }}>{linkLabel}</div>
+
+        <div
+          style={{
+            padding: "4px 10px",
+            borderRadius: 4,
+            background: isActive ? "rgba(72,214,138,0.15)" : isDone ? "rgba(74,158,255,0.15)" : T.input,
+            color: isActive ? T.green : isDone ? T.accent : T.textDim,
+            fontSize: 11,
+            fontWeight: 700,
+            textTransform: "uppercase",
+            letterSpacing: "0.08em",
+          }}
+        >
           {statusLabel}
         </div>
       </header>
 
-      <div style={S.main} className="lab-main">
-        <ControlPanel
-          L={L}
-          phase={phase}
-          connectionStatus={connectionStatus}
-          temperatureK={temperatureK}
-          targetTemperatureK={targetTemperatureK}
-          onSetBaseTemp={setTargetTemperatureK}
-          gradientHeaterOn={gradientHeaterOn}
-          gradientTempK={gradientTempK}
-          onSetGradientHeater={setGradientHeater}
-          breakawayHeaterOn={breakawayHeaterOn}
-          onSetBreakawayHeater={setBreakawayHeater}
-          solenoidCurrentA={solenoidCurrentA}
-          onSetSolenoidCurrent={setSolenoidCurrentA}
-          fieldOe={fieldOe}
-          criticalFieldOe={criticalFieldOe}
-          isSuperconducting={isSuperconducting}
-          deltaTK={deltaTK}
-          powerW={powerW}
-          resistanceOhm={resistanceOhm}
-          rhoOhmCm={rho}
-          overload={overload}
-          sweepProgress={sweepProgress}
-          runs={runs}
-          activeRunIndex={activeRunIndex}
-          onSwitchRun={switchRun}
-          onStartSweep={startSweep}
-          onStop={stopSweep}
-          onReset={resetRun}
-          onRecordPoint={recordPoint}
-          onClearRun={clearRun}
-          onClearAllRuns={clearAllRuns}
-          onBeginDrag={beginParamDrag}
-          onEndDrag={endParamDrag}
-        />
-
-        <div style={{ ...S.canvas, flex: 1, minWidth: 0 }} className="lab-canvas">
-          <Canvas shadows camera={{ position: [0.8, 1.1, 0.8], fov: 40 }} style={{ background: "#141820" }}>
-            <Scene3D
-              phase={phase}
-              gradientHeaterOn={gradientHeaterOn}
-              breakawayHeaterOn={breakawayHeaterOn}
-              highlightedPart={null}
-              readouts={instrumentReadouts}
-              runs={runs}
-              solenoidCurrentA={solenoidCurrentA}
-            />
-            <OrbitControls target={[0, 0.9, 0]} makeDefault minPolarAngle={0.1} maxPolarAngle={Math.PI / 2 + 0.1} maxDistance={3} minDistance={0.4} />
-          </Canvas>
-        </div>
+      <div
+        style={{
+          ...S.main,
+          display: "grid",
+          gridTemplateColumns: GRID_COLUMNS[breakpoint],
+          gridTemplateRows: breakpoint === "narrow" ? "auto" : "minmax(0, 1fr)",
+          minHeight: 0,
+          ...(breakpoint === "narrow" ? { height: "auto", overflowY: "auto" } : { overflow: "hidden" }),
+        }}
+        className="lab-main"
+      >
+        <Sidebar L={L} onStartSweep={() => startSweep()} onRunStep={() => stepSweep()} onReset={() => reset()} onFieldChange={(h) => setFieldH(h)} />
 
         <div
-          className="lab-info"
           style={{
-            width: 460,
-            minWidth: 420,
-            flexShrink: 0,
-            boxSizing: "border-box",
-            padding: "16px 14px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 14,
-            borderLeft: `1px solid ${T.border}`,
-            background: T.panel,
-            overflowY: "auto",
-            overflowX: "hidden",
+            ...S.canvas,
+            position: "relative",
+            minWidth: 0,
+            minHeight: breakpoint === "narrow" ? "60vh" : 0,
+            height: breakpoint === "narrow" ? "60vh" : undefined,
+            overflow: "hidden",
           }}
+          className="lab-canvas"
         >
-          <HardwareReadouts
-            L={L}
-            voltmeterV727mV={voltmeterV727mV}
-            voltmeterV734mV={voltmeterV734mV}
-            voltmeterV238uV={voltmeterV238uV}
-            thermometerCurrentUA={thermometerCurrentUA}
-            thermometerOhm={thermometerOhm}
-            resistanceOhm={resistanceOhm}
-            histories={instrumentHistories}
-          />
-          <ResistivityChart L={L} runs={runs} activeRunIndex={activeRunIndex} onToggleRun={toggleRunVisibility} />
-          <ResultsPanel L={L} runs={runs} activeRunIndex={activeRunIndex} onSwitchRun={switchRun} />
+          <Canvas shadows camera={{ position: [1.3, 1.5, 1.3], fov: 40 }} style={{ background: "#141820" }}>
+            <Scene3D solenoidCurrentA={solenoidCurrentA} />
+            <OrbitControls
+              target={[0, 1.0, 0]}
+              makeDefault
+              minPolarAngle={0.1}
+              maxPolarAngle={Math.PI / 2 + 0.1}
+              maxDistance={3.5}
+              minDistance={0.4}
+            />
+          </Canvas>
+
+          <button
+            type="button"
+            aria-pressed={shellCutaway}
+            onClick={() => setShellCutaway(!shellCutaway)}
+            title={
+              shellCutaway
+                ? L.titleShellClosed
+                : L.titleShellCutaway
+            }
+            style={{ ...headerBtn(shellCutaway), position: "absolute", left: 10, bottom: 10, background: "rgba(15,18,24,0.85)" }}
+          >
+            {shellCutaway ? L.btnShellClosed : L.btnShellCutaway}
+          </button>
         </div>
+
+        <ResultsPanel L={L} onCurveChange={(id) => setCurve(id)} />
       </div>
 
       <TermsModal isOpen={termsOpen} onClose={() => setTermsOpen(false)} />
       <AboutModal isOpen={aboutOpen} onClose={() => setAboutOpen(false)} />
       <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      <Analytics />
+      <SpeedInsights />
     </div>
   );
 }

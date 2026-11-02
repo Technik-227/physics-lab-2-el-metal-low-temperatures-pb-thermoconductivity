@@ -1,495 +1,259 @@
 import { create } from "zustand";
 import {
   PHASE,
+  SWEEP_MODE,
   CMD,
-  T_MIN_K,
-  T_MAX_K,
-  SWEEP_LAST_K,
-  TOTAL_POINTS,
-  RUN_COUNT,
-  RUN_COLORS,
-  SAMPLES,
-  DEFAULT_SWEEP_STEP_K,
-  DEFAULT_SWEEP_DWELL_S,
-  DEFAULT_GRADIENT_HEATER_TEMP_K,
-  GRADIENT_TEMP_MIN_K,
-  GRADIENT_TEMP_MAX_K,
-  BREAKAWAY_HEATER_TEMP_K,
-  APPLIED_SOLENOID_CURRENT_A,
-  MAX_SOLENOID_CURRENT_A,
-  BACKEND_SAMPLE_MODEL,
-  ECHO_HOLD_MS,
+  CURVE_IDS,
+  DEFAULT_CURVE,
+  DEFAULT_FIELD_H,
+  SWEEP_START_K,
+  SWEEP_POINTS,
+  curveForField,
 } from "./constants";
-import {
-  resolveMeasurement,
-  buildTemperatureGrid,
-  serializeXPoints,
-  parseYPayload,
-  parseAuxPayload,
-  curvePointsFromBuffer,
-} from "./physicsEngine";
+import { makeRecordedPoint, normalizeFieldH } from "./physicsEngine";
 
 let transportSend = null;
-let outbox = [];
-const MAX_OUTBOX = 64;
+export const setTransport = (fn) => {
+  transportSend = fn;
+};
+export const isRemoteActive = () => transportSend !== null;
+export const sendRemote = (type, payload) => (transportSend ? transportSend(type, payload) : false);
 
-const COALESCABLE = new Set([
-  CMD.SET_BASE_TEMP,
-  CMD.SET_GRADIENT_HEATER,
-  CMD.SET_BREAKAWAY_HEATER,
-  CMD.SET_SOLENOID_CURRENT,
-  CMD.SET_SAMPLE,
-  CMD.SYNC_STATE,
-]);
-
-function enqueue(type, payload) {
-  if (COALESCABLE.has(type)) {
-    const existing = outbox.findIndex((m) => m.type === type);
-    if (existing !== -1) {
-      outbox[existing] = { type, payload };
-      return;
-    }
-  }
-  outbox.push({ type, payload });
-  if (outbox.length > MAX_OUTBOX) outbox = outbox.slice(-MAX_OUTBOX);
-}
-
-function emit(type, payload) {
-  if (transportSend && transportSend(type, payload)) return true;
-  enqueue(type, payload);
-  return false;
-}
-
-function flushOutbox() {
-  if (!transportSend || outbox.length === 0) return;
-  const pending = outbox;
-  outbox = [];
-  for (let i = 0; i < pending.length; i++) {
-    if (!transportSend(pending[i].type, pending[i].payload)) {
-      for (let j = i; j < pending.length; j++) enqueue(pending[j].type, pending[j].payload);
-      break;
-    }
-  }
-}
-
-const holds = new Map();
-
-function touchField(field) {
-  const prev = holds.get(field);
-  holds.set(field, { until: Date.now() + ECHO_HOLD_MS, locked: prev ? prev.locked : false });
-}
-
-function lockField(field) {
-  const prev = holds.get(field) || { until: 0 };
-  holds.set(field, { ...prev, locked: true });
-}
-
-function unlockField(field) {
-  holds.set(field, { until: Date.now() + ECHO_HOLD_MS, locked: false });
-}
-
-function isHeld(field) {
-  const h = holds.get(field);
-  if (!h) return false;
-  return h.locked || Date.now() < h.until;
-}
-
-const PARAM_FIELDS = [
-  "targetTemperatureK",
-  "gradientHeaterOn",
-  "gradientTempK",
-  "breakawayHeaterOn",
-  "solenoidCurrentA",
-];
-
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
-
-function num(value, fallback) {
-  return isNum(value) ? value : fallback;
-}
-
-function bool(value, fallback) {
-  return typeof value === "boolean" ? value : fallback;
-}
+const num = (v, fallback) => (isNum(v) ? v : fallback);
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const isCurve = (v) => Number.isInteger(v) && CURVE_IDS.includes(v);
+const isSweepMode = (v) => v === SWEEP_MODE.CONTINUOUS || v === SWEEP_MODE.DISCRETE;
+const canReconfigure = (phase) => phase === PHASE.IDLE || phase === PHASE.COMPLETED;
 
 function normalizePhase(value, fallback) {
-  if (typeof value !== "string") return fallback;
-  const upper = value.toUpperCase();
+  const upper = typeof value === "string" ? value.toUpperCase() : "";
   return PHASE[upper] ? upper : fallback;
 }
 
-function createRuns() {
-  return Array.from({ length: RUN_COUNT }, (_, i) => ({
-    id: i + 1,
-    name: `Curve ${i + 1}`,
-    label: SAMPLES[i].name,
-    sampleIndex: i,
-    color: RUN_COLORS[i % RUN_COLORS.length],
-    active: true,
-    points: [],
-  }));
-}
-
-const isValidRunIndex = (i) => Number.isInteger(i) && i >= 0 && i < RUN_COUNT;
-
-function updateRun(runs, index, fn) {
-  return runs.map((r, i) => (i === index ? fn(r) : r));
-}
-
-function currentRunIndex(s) {
-  return s.sweepActive && isValidRunIndex(s.sweepRunIndex) ? s.sweepRunIndex : s.activeRunIndex;
-}
-
-function measurementContext(s, sampleIndex) {
-  return {
-    sampleIndex,
-    heaterOn: s.gradientHeaterOn,
-    gradientTempK: s.gradientTempK,
-    breakawayTempK: BREAKAWAY_HEATER_TEMP_K,
-    solenoidCurrentA: s.solenoidCurrentA,
-    trustBackend: BACKEND_SAMPLE_MODEL,
-  };
-}
-
-let pointSeq = 0;
-const nextPointId = () => `${Date.now()}-${pointSeq++}`;
-
-function toPointEntry(m, extra) {
-  return {
-    temperatureK: m.temperatureK,
-    fieldOe: m.fieldOe,
-    resistanceOhm: m.resistanceOhm,
-    resistivityOhmCm: m.resistivityOhmCm,
-    powerW: m.powerW,
-    deltaTK: m.deltaTK,
-    lambdaWmK: m.lambdaWmK,
-    state: m.state,
-    overload: m.overload,
-    resistanceEstimated: m.modelled,
-    ...extra,
-  };
-}
-
 const RESET_TELEMETRY = {
-  temperatureK: T_MIN_K,
-  targetTemperatureK: T_MIN_K,
-  effectiveTargetK: T_MIN_K,
-  fieldOe: 0,
-  criticalFieldOe: 0,
-  isSuperconducting: true,
-  overload: false,
-  gradientHeaterOn: false,
-  gradientTempK: DEFAULT_GRADIENT_HEATER_TEMP_K,
-  gradientPowerMW: 0,
-  breakawayHeaterOn: false,
-  solenoidCurrentA: APPLIED_SOLENOID_CURRENT_A,
-  rho: 0,
-  deltaTK: 0,
-  powerW: 0,
-  resistanceOhm: 0,
-  lambdaWmK: 0,
-  thermocoupleUV: 0,
-  thermometerOhm: 0,
-  thermometerCurrentUA: 10,
-  voltmeterV727mV: 0,
-  voltmeterV734mV: 0,
-  voltmeterV238uV: 0,
-  sweepActive: false,
-  sweepProgress: 0,
-  elapsedTime: 0,
   phase: PHASE.IDLE,
+  temperatureK: SWEEP_START_K,
+  currentI: 0,
+  voltageU: 0,
+  resistanceR: 0,
+  resistivityRho: 0,
+  lowerProgress: 0,
+  elapsedTime: 0,
+  isSuperconducting: false,
+  sweepRegistered: 0,
 };
 
-const LIVE_HISTORY_MAX = 1200;
-const SPARKLINE_POINTS = 120;
+const emptyRecorded = () => Object.fromEntries(CURVE_IDS.map((id) => [id, []]));
+const allVisible = () => Object.fromEntries(CURVE_IDS.map((id) => [id, true]));
 
-export function selectInstrumentHistory({ liveHistory = [] } = {}) {
-  const last = liveHistory.slice(-SPARKLINE_POINTS);
-  const pick = (key) => last.map((f) => f[key]).filter(isNum);
-  return {
-    v727: pick("voltmeterV727mV"),
-    v734: pick("voltmeterV734mV"),
-    v238: pick("voltmeterV238uV"),
-    resistance: pick("resistanceOhm"),
-    rho: pick("rho"),
-  };
+export function mergeSweepPoints(recorded, points, fallbackCurve) {
+  let next = recorded;
+  for (const raw of points || []) {
+    if (!raw || typeof raw !== "object") continue;
+    const curve = isCurve(raw.curve) ? raw.curve : fallbackCurve;
+    if (!isCurve(curve) || !isNum(raw.temperatureK) || !isNum(raw.resistivityRho)) continue;
+
+    const sweepIndex = Number.isInteger(raw.index) ? raw.index : null;
+    const rows = next[curve] || [];
+    const at = sweepIndex === null ? -1 : rows.findIndex((r) => r.sweepIndex === sweepIndex);
+    const point = makeRecordedPoint({
+      id: at >= 0 ? rows[at].id : (rows.length ? rows[rows.length - 1].id : 0) + 1,
+      curve,
+      T: raw.temperatureK,
+      sc: raw.isSuperconducting,
+      currentI: num(raw.currentI, 0),
+      fieldH: num(raw.fieldH, 0),
+      voltageU: num(raw.voltageU, 0),
+      resistanceR: num(raw.resistanceR, 0),
+      resistivityRho: raw.resistivityRho,
+      sweepIndex,
+    });
+
+    const updated = rows.slice();
+    if (at >= 0) updated[at] = point;
+    else updated.push(point);
+    if (next === recorded) next = { ...recorded };
+    next[curve] = updated;
+  }
+  return next;
 }
 
-export const useThermalStore = create((set, get) => ({
+export function registeredAfter(prev, points, activeCurve, reported) {
+  let n = prev;
+  for (const raw of points || []) {
+    if (raw && raw.curve === activeCurve && Number.isInteger(raw.index)) n = Math.max(n, raw.index + 1);
+  }
+  if (isNum(reported)) n = Math.max(n, reported);
+  return Math.min(SWEEP_POINTS, n);
+}
+
+export const recordedCount = (recorded, curve) => (recorded[curve] ? recorded[curve].length : 0);
+
+export const useSimStore = create((set, get) => ({
   language: "en",
-  setLanguage: (language) => set({ language }),
+  setLanguage: (language) => {
+    if (language !== get().language) set({ language });
+  },
+
+  curve: DEFAULT_CURVE,
+  sweepMode: SWEEP_MODE.CONTINUOUS,
+
+  fieldH: DEFAULT_FIELD_H,
+  solenoidCurrentA: 0,
 
   ...RESET_TELEMETRY,
 
-  sweepFromK: T_MIN_K,
-  sweepToK: SWEEP_LAST_K,
-  sweepStepK: DEFAULT_SWEEP_STEP_K,
-  sweepDwellS: DEFAULT_SWEEP_DWELL_S,
-  setSweepRange: (fromK, toK) =>
-    set((s) => ({
-      sweepFromK: num(fromK, s.sweepFromK),
-      sweepToK: num(toK, s.sweepToK),
-    })),
+  recorded: emptyRecorded(),
 
-  runs: createRuns(),
-  activeRunIndex: 0,
-  sweepRunIndex: -1,
-  liveHistory: [],
+  curveVisible: allVisible(),
+  setCurveVisible: (id, visible) => {
+    if (!CURVE_IDS.includes(id)) return;
+    set((s) => {
+      const value = Boolean(visible);
+      if (s.curveVisible[id] === value) return s;
+      return { curveVisible: { ...s.curveVisible, [id]: value } };
+    });
+  },
+  toggleCurveVisible: (id) => {
+    if (!CURVE_IDS.includes(id)) return;
+    set((s) => ({ curveVisible: { ...s.curveVisible, [id]: !s.curveVisible[id] } }));
+  },
+  tableCurve: DEFAULT_CURVE,
+  setTableCurve: (id) => {
+    if (CURVE_IDS.includes(id)) set({ tableCurve: id });
+  },
+
+  shellCutaway: false,
+  setShellCutaway: (shellCutaway) => set({ shellCutaway: Boolean(shellCutaway) }),
 
   connectionStatus: "closed",
-  reconnectInfo: { attempt: 0, max: 0 },
+  reconnectInfo: { attempt: 0 },
   setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
   setReconnectInfo: (reconnectInfo) => set({ reconnectInfo }),
 
-  setTransport: (sendFn) => {
-    transportSend = sendFn;
-    flushOutbox();
-  },
-  clearTransport: () => {
-    transportSend = null;
-  },
+  handleDisconnect: () => set({ ...RESET_TELEMETRY, solenoidCurrentA: 0 }),
 
-  beginParamDrag: (field) => lockField(field),
-  endParamDrag: (field) => unlockField(field),
-
-  setTargetTemperatureK: (value) => {
-    if (get().phase === PHASE.SWEEPING) return;
-    const targetTemperatureK = clamp(num(value, T_MIN_K), T_MIN_K, T_MAX_K);
-    touchField("targetTemperatureK");
-    set({ targetTemperatureK });
-    emit(CMD.SET_BASE_TEMP, { temperatureK: targetTemperatureK });
+  setSweepMode: (mode) => {
+    if (get().phase !== PHASE.IDLE) return;
+    if (isSweepMode(mode)) set({ sweepMode: mode });
   },
 
-  setGradientHeater: (on, tempK) => {
+  setCurve: (curve) => {
     const s = get();
-    const gradientHeaterOn = bool(on, s.gradientHeaterOn);
-    const gradientTempK = clamp(num(tempK, s.gradientTempK), GRADIENT_TEMP_MIN_K, GRADIENT_TEMP_MAX_K);
-    touchField("gradientHeaterOn");
-    touchField("gradientTempK");
-    set({ gradientHeaterOn, gradientTempK });
-    emit(CMD.SET_GRADIENT_HEATER, { on: gradientHeaterOn, gradientTempK });
+    if (!isCurve(curve) || curve === s.curve || !canReconfigure(s.phase)) return false;
+    return sendRemote(CMD.SET_CURVE, { curve });
   },
 
-  setBreakawayHeater: (on) => {
-    const breakawayHeaterOn = bool(on, get().breakawayHeaterOn);
-    touchField("breakawayHeaterOn");
-    set({ breakawayHeaterOn });
-    emit(CMD.SET_BREAKAWAY_HEATER, { on: breakawayHeaterOn });
-  },
-
-  setSolenoidCurrentA: (value) => {
-    const solenoidCurrentA = clamp(num(value, 0), 0, MAX_SOLENOID_CURRENT_A);
-    touchField("solenoidCurrentA");
-    set({ solenoidCurrentA });
-    emit(CMD.SET_SOLENOID_CURRENT, { currentA: solenoidCurrentA });
-  },
-
-  switchRun: (index) => {
-    if (!isValidRunIndex(index)) return;
+  setFieldH: (h) => {
     const s = get();
-    if (s.sweepActive || index === s.activeRunIndex) return;
-    set({ activeRunIndex: index });
-    emit(CMD.SET_SAMPLE, { sampleIndex: s.runs[index].sampleIndex });
-  },
-
-  toggleRunVisibility: (index) => {
-    if (!isValidRunIndex(index)) return;
-    set((s) => ({ runs: updateRun(s.runs, index, (r) => ({ ...r, active: !r.active })) }));
-  },
-
-  clearRun: (index) => {
-    if (!isValidRunIndex(index)) return;
-    set((s) => ({ runs: updateRun(s.runs, index, (r) => ({ ...r, points: [] })) }));
-  },
-
-  clearAllRuns: () => {
-    set((s) => ({ runs: s.runs.map((r) => ({ ...r, points: [] })) }));
-  },
-
-  buildStartSweepPayload: () => {
-    const s = get();
-    const run = s.runs[s.activeRunIndex];
-    return {
-      sampleIndex: run.sampleIndex,
-      runIndex: s.activeRunIndex,
-      fromK: s.sweepFromK,
-      toK: s.sweepToK,
-      stepK: s.sweepStepK,
-      dwellS: s.sweepDwellS,
-      targetTemperatureK: s.targetTemperatureK,
-      gradientHeaterOn: s.gradientHeaterOn,
-      gradientTempK: s.gradientTempK,
-      breakawayHeaterOn: s.breakawayHeaterOn,
-      solenoidCurrentA: s.solenoidCurrentA,
-      x: serializeXPoints(buildTemperatureGrid()),
-    };
+    const fieldH = normalizeFieldH(h, s.fieldH);
+    if (fieldH === s.fieldH || !canReconfigure(s.phase)) return false;
+    return sendRemote(CMD.SET_FIELD, { fieldH });
   },
 
   startSweep: () => {
     const s = get();
-    if (s.sweepActive) return false;
-    const payload = get().buildStartSweepPayload();
-    set({ phase: PHASE.SWEEPING, sweepActive: true, sweepRunIndex: s.activeRunIndex, sweepProgress: 0 });
-    return emit(CMD.START_SWEEP, payload);
-  },
-
-  stopSweep: () => {
-    set({ sweepActive: false, sweepRunIndex: -1 });
-    return emit(CMD.STOP, {});
-  },
-
-  resetRun: () => {
-    holds.clear();
-    set({ ...RESET_TELEMETRY, sweepRunIndex: -1, liveHistory: [] });
-    return emit(CMD.RESET, {});
-  },
-
-  syncStateToServer: () => {
-    const s = get();
-    return emit(CMD.SYNC_STATE, {
-      sampleIndex: s.runs[s.activeRunIndex].sampleIndex,
-      targetTemperatureK: s.targetTemperatureK,
-      gradientHeaterOn: s.gradientHeaterOn,
-      gradientTempK: s.gradientTempK,
-      breakawayHeaterOn: s.breakawayHeaterOn,
-      solenoidCurrentA: s.solenoidCurrentA,
+    if (s.phase !== PHASE.IDLE) return false;
+    if (!sendRemote(CMD.START_SWEEP, { curve: s.curve, mode: s.sweepMode, fieldH: s.fieldH })) return false;
+    set({
+      tableCurve: s.curve,
+      curveVisible: s.curveVisible[s.curve] === false ? { ...s.curveVisible, [s.curve]: true } : s.curveVisible,
     });
+    return true;
   },
+
+  stepSweep: () => {
+    const s = get();
+    if (s.phase !== PHASE.MEASURING || s.sweepMode !== SWEEP_MODE.DISCRETE) return false;
+    return sendRemote(CMD.STEP, {});
+  },
+
+  reset: () => sendRemote(CMD.RESET, {}),
+
+  appendSweepPoints: (points, fallbackCurve) =>
+    set((s) => {
+      const curve = fallbackCurve ?? s.curve;
+      const merged = mergeSweepPoints(s.recorded, points, curve);
+      if (merged === s.recorded) return s;
+      return { recorded: merged, sweepRegistered: registeredAfter(s.sweepRegistered, points.map((p) => ({ ...p, curve: isCurve(p.curve) ? p.curve : curve })), s.curve) };
+    }),
+
+  tick: (frame) =>
+    set((s) => {
+      const next = {
+        phase: frame.phase,
+        temperatureK: frame.temperatureK,
+        currentI: frame.currentI,
+        voltageU: frame.voltageU,
+        resistanceR: frame.resistanceR,
+        resistivityRho: frame.resistivityRho,
+        lowerProgress: frame.lowerProgress,
+        elapsedTime: frame.timestamp,
+        isSuperconducting: frame.isSuperconducting,
+      };
+      if (isNum(frame.fieldH)) {
+        next.fieldH = normalizeFieldH(frame.fieldH, s.fieldH);
+        next.solenoidCurrentA = num(frame.solenoidCurrentA, s.solenoidCurrentA);
+        next.curve = curveForField(next.fieldH);
+        if (next.curve !== s.curve) {
+          next.tableCurve = next.curve;
+          if (s.curveVisible[next.curve] === false) next.curveVisible = { ...s.curveVisible, [next.curve]: true };
+        }
+      }
+      if (frame.phase !== PHASE.IDLE && isSweepMode(frame.mode)) next.sweepMode = frame.mode;
+      const activeCurve = next.curve ?? s.curve;
+      if (Array.isArray(frame.points) && frame.points.length) {
+        const fc = frame.curve ?? activeCurve;
+        const merged = mergeSweepPoints(s.recorded, frame.points, fc);
+        if (merged !== s.recorded) next.recorded = merged;
+      }
+      if (frame.phase === PHASE.IDLE) next.sweepRegistered = 0;
+      else {
+        const fc = frame.curve ?? activeCurve;
+        next.sweepRegistered = registeredAfter(
+          s.sweepRegistered,
+          (frame.points || []).map((p) => ({ ...p, curve: isCurve(p.curve) ? p.curve : fc })),
+          activeCurve,
+          frame.registered,
+        );
+      }
+      for (const key in next) if (!Object.is(next[key], s[key])) return next;
+      return s;
+    }),
 
   applyServerFrame: (frame) => {
     if (!frame || typeof frame !== "object") return;
+    const s = get();
+    const phase = normalizePhase(frame.phase, s.phase);
+    const idle = phase === PHASE.IDLE;
+    const hasField = isNum(frame.fieldH);
+    const fieldH = hasField ? normalizeFieldH(frame.fieldH, s.fieldH) : s.fieldH;
 
+    get().tick({
+      phase,
+      mode: frame.mode,
+      curve: curveForField(fieldH),
+      temperatureK: idle ? SWEEP_START_K : num(frame.temperatureK, s.temperatureK),
+      currentI: idle ? 0 : num(frame.currentI, s.currentI),
+      voltageU: idle ? 0 : num(frame.voltageU, s.voltageU),
+      resistanceR: idle ? 0 : num(frame.resistanceR, s.resistanceR),
+      resistivityRho: idle ? 0 : num(frame.resistivityRho, s.resistivityRho),
+      lowerProgress: idle ? 0 : clamp01(num(frame.lowerProgress, s.lowerProgress)),
+      timestamp: idle ? 0 : num(frame.timestamp, s.elapsedTime),
+      isSuperconducting: !idle && typeof frame.isSuperconducting === "boolean" ? frame.isSuperconducting : false,
+      fieldH: hasField ? fieldH : undefined,
+      solenoidCurrentA: frame.solenoidCurrentA,
+      points: idle ? undefined : frame.points,
+      registered: idle ? undefined : frame.registered,
+    });
+  },
+
+  clearRecorded: (curve) =>
     set((s) => {
-      const overload = bool(frame.overload, s.overload);
-      const next = {
-        temperatureK: num(frame.temperatureK, s.temperatureK),
-        effectiveTargetK: num(frame.effectiveTargetK, s.effectiveTargetK),
-        fieldOe: num(frame.fieldOe, s.fieldOe),
-        criticalFieldOe: num(frame.criticalFieldOe, s.criticalFieldOe),
-        isSuperconducting: bool(frame.isSuperconducting, s.isSuperconducting),
-        overload,
-        rho: overload ? s.rho : num(frame.rho, s.rho),
-        resistanceOhm: overload ? s.resistanceOhm : num(frame.resistanceOhm, s.resistanceOhm),
-        powerW: num(frame.powerW, s.powerW),
-        gradientPowerMW: num(frame.gradientPowerMW, s.gradientPowerMW),
-        deltaTK: num(frame.deltaTK, s.deltaTK),
-        lambdaWmK: num(frame.lambdaWmK, s.lambdaWmK),
-        thermocoupleUV: num(frame.thermocoupleUV, s.thermocoupleUV),
-        thermometerOhm: num(frame.thermometerOhm, s.thermometerOhm),
-        thermometerCurrentUA: num(frame.thermometerCurrentUA, s.thermometerCurrentUA),
-        voltmeterV727mV: num(frame.voltmeterV727mV, s.voltmeterV727mV),
-        voltmeterV734mV: num(frame.voltmeterV734mV, s.voltmeterV734mV),
-        voltmeterV238uV: num(frame.voltmeterV238uV, s.voltmeterV238uV),
-        sweepActive: bool(frame.sweepActive, s.sweepActive),
-        sweepProgress: num(frame.sweepProgress, s.sweepProgress),
-        sweepFromK: num(frame.sweepFromK, s.sweepFromK),
-        sweepToK: num(frame.sweepToK, s.sweepToK),
-        sweepStepK: num(frame.sweepStepK, s.sweepStepK),
-        sweepDwellS: num(frame.sweepDwellS, s.sweepDwellS),
-        elapsedTime: num(frame.timeS, s.elapsedTime),
-        phase: normalizePhase(frame.phase, s.phase),
-        liveHistory: [...s.liveHistory.slice(-(LIVE_HISTORY_MAX - 1)), frame],
-      };
+      const id = CURVE_IDS.includes(curve) ? curve : s.tableCurve;
+      return { recorded: { ...s.recorded, [id]: [] } };
+    }),
 
-      const incoming = {
-        targetTemperatureK: num(frame.targetTemperatureK, s.targetTemperatureK),
-        gradientHeaterOn: bool(frame.gradientHeaterOn, s.gradientHeaterOn),
-        gradientTempK: num(frame.gradientTempK, s.gradientTempK),
-        breakawayHeaterOn: bool(frame.breakawayHeaterOn, s.breakawayHeaterOn),
-        solenoidCurrentA: num(frame.solenoidCurrentA, s.solenoidCurrentA),
-      };
-
-      for (const field of PARAM_FIELDS) {
-        next[field] = isHeld(field) ? s[field] : incoming[field];
-      }
-
-      if (next.phase === PHASE.SWEEPING) {
-        next.targetTemperatureK = incoming.targetTemperatureK;
-      }
-      if (!next.sweepActive && s.sweepRunIndex !== -1) next.sweepRunIndex = -1;
-
-      return next;
-    });
-  },
-
-  applyCurveBuffer: (evt) => {
-    if (!evt || typeof evt !== "object") return false;
-    const ys = parseYPayload(evt.data);
-    if (ys.length !== TOTAL_POINTS) {
-      console.warn("thermal: rejected curve buffer (expected", TOTAL_POINTS, "values)");
-      return false;
-    }
-    const aux = parseAuxPayload(evt.aux);
-    const xs = buildTemperatureGrid();
-    let applied = false;
-
-    set((s) => {
-      const metaRun = evt.meta && Number.isInteger(evt.meta.runIndex) ? evt.meta.runIndex : -1;
-      const index = isValidRunIndex(metaRun) ? metaRun : currentRunIndex(s);
-      if (!isValidRunIndex(index)) return s;
-      const run = s.runs[index];
-      const points = curvePointsFromBuffer(xs, ys, aux, {
-        sampleIndex: run.sampleIndex,
-        fieldOe: evt.meta && isNum(evt.meta.fieldOe) ? evt.meta.fieldOe : s.fieldOe,
-        idPrefix: `s${index}-`,
-      });
-      applied = true;
-      return { runs: updateRun(s.runs, index, (r) => ({ ...r, points })) };
-    });
-    return applied;
-  },
-
-  addRecordedPoint: (point) => {
-    if (!point || typeof point !== "object") return;
-    set((s) => {
-      const index = currentRunIndex(s);
-      const id = `srv-${point.id}`;
-      const run = s.runs[index];
-      if (!run || run.points.some((p) => p.id === id)) return s;
-      const m = resolveMeasurement({ ...point, rho: point.rho ?? undefined }, measurementContext(s, run.sampleIndex));
-      if (!m) return s;
-      const entry = toPointEntry(m, { id, source: "server" });
-      return { runs: updateRun(s.runs, index, (r) => ({ ...r, points: [...r.points, entry] })) };
-    });
-  },
-  recordPoint: () => {
-    set((s) => {
-      const index = currentRunIndex(s);
-      const run = s.runs[index];
-      const m = resolveMeasurement(
-        {
-          temperatureK: s.temperatureK,
-          fieldOe: s.fieldOe,
-          state: s.isSuperconducting ? "SC" : "N",
-          isSuperconducting: s.isSuperconducting,
-          rho: s.overload ? undefined : s.rho,
-          powerW: s.powerW,
-          deltaTK: s.deltaTK,
-          lambdaWmK: s.lambdaWmK,
-        },
-        measurementContext(s, run.sampleIndex),
-      );
-      if (!m) return s;
-      const entry = toPointEntry(m, { id: nextPointId(), source: "manual" });
-      return { runs: updateRun(s.runs, index, (r) => ({ ...r, points: [...r.points, entry] })) };
-    });
-  },
-
-  reset: () => {
-    holds.clear();
-    outbox = [];
-    set({
-      ...RESET_TELEMETRY,
-      runs: createRuns(),
-      activeRunIndex: 0,
-      sweepRunIndex: -1,
-      liveHistory: [],
-    });
-  },
+  clearAllRecorded: () => set({ recorded: emptyRecorded() }),
 }));
-
-export const __transport = {
-  pending: () => outbox.length,
-  isHeld,
-};

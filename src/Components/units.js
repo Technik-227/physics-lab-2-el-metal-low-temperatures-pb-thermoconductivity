@@ -1,106 +1,50 @@
-import {
-  W_TO_MW,
-  W_TO_UW,
-  POWER_UW_THRESHOLD_W,
-  POWER_UNIT_MW,
-  POWER_UNIT_UW,
-  OHM_TO_MOHM,
-  OHM_TO_UOHM,
-  OHM_TO_NOHM,
-  RESISTANCE_MOHM_THRESHOLD_OHM,
-  RESISTANCE_UOHM_THRESHOLD_OHM,
-  RESISTANCE_UNIT_OHM,
-  RESISTANCE_UNIT_MOHM,
-  RESISTANCE_UNIT_UOHM,
-  RESISTANCE_UNIT_NOHM,
-} from "./constants";
+import { CURVE_IDS, CURVE_META, CURVE_COLORS } from "./constants";
+import { t } from "./translations";
 
-const MW = { unit: POWER_UNIT_MW, factor: W_TO_MW };
-const UW = { unit: POWER_UNIT_UW, factor: W_TO_UW };
+export const RHO_UNIT = { symbol: "mΩ·cm", csvColumn: "rho_mOhm_cm" };
 
-export function powerUnitFor(magnitudeW) {
-  const m = Math.abs(Number.isFinite(magnitudeW) ? magnitudeW : 0);
-  return m > 0 && m < POWER_UW_THRESHOLD_W ? UW : MW;
-}
+export const CURVE_INFO = Object.fromEntries(CURVE_IDS.map((id) => [id, { id, color: CURVE_COLORS[id] }]));
 
-export function formatPower(powerW, decimals = 2) {
-  const w = Number.isFinite(powerW) ? powerW : 0;
-  const { unit, factor } = powerUnitFor(w);
-  return { value: (w * factor).toFixed(decimals), unit, factor };
-}
+export const getCurveInfo = (id) => CURVE_INFO[id] || CURVE_INFO[CURVE_IDS[0]];
 
-export function formatPowerIn(powerW, scale, decimals = 3) {
-  if (!Number.isFinite(powerW)) return "—";
-  return (powerW * scale.factor).toFixed(decimals);
-}
+export const curveLabel = (L, id) => t(L, "curveLabel", { n: id });
 
-const OHM = { unit: RESISTANCE_UNIT_OHM, factor: 1, decimals: 4 };
-const MOHM = { unit: RESISTANCE_UNIT_MOHM, factor: OHM_TO_MOHM, decimals: 3 };
-const UOHM = { unit: RESISTANCE_UNIT_UOHM, factor: OHM_TO_UOHM, decimals: 3 };
-const NOHM = { unit: RESISTANCE_UNIT_NOHM, factor: OHM_TO_NOHM, decimals: 1 };
-
-export function resistanceUnitFor(magnitudeOhm) {
-  const m = Math.abs(Number.isFinite(magnitudeOhm) ? magnitudeOhm : 0);
-  if (m >= 1) return OHM;
-  if (m >= RESISTANCE_MOHM_THRESHOLD_OHM) return MOHM;
-  if (m >= RESISTANCE_UOHM_THRESHOLD_OHM) return UOHM;
-  return m > 0 ? NOHM : OHM;
-}
-
-export function formatResistance(resistanceOhm, decimals) {
-  const r = Number.isFinite(resistanceOhm) ? resistanceOhm : 0;
-  const scale = resistanceUnitFor(r);
-  return { value: (r * scale.factor).toFixed(decimals ?? scale.decimals), unit: scale.unit, factor: scale.factor };
-}
-
-export function formatResistanceIn(resistanceOhm, scale, decimals = scale.decimals) {
-  if (!Number.isFinite(resistanceOhm)) return "—";
-  return (resistanceOhm * scale.factor).toFixed(decimals);
-}
-
-export const FORCED_RESISTIVITY_UNIT = "m";
-
-const RHO_UNITS = {
-  ohm: { key: "ohm", unit: "Ω·cm", factor: 1, decimals: 4 },
-  m: { key: "m", unit: "mΩ·cm", factor: 1e3, decimals: 3 },
-  u: { key: "u", unit: "µΩ·cm", factor: 1e6, decimals: 3 },
-  n: { key: "n", unit: "nΩ·cm", factor: 1e9, decimals: 2 },
-  p: { key: "p", unit: "pΩ·cm", factor: 1e12, decimals: 2 },
+export const curveTitle = (L, id) => {
+  const p = CURVE_META[id];
+  return p ? t(L, p.titleKey, { tp: p.tp }) : "";
 };
 
-export function resistivityUnitFor(magnitudeOhmCm, forcedKey = FORCED_RESISTIVITY_UNIT) {
-  if (forcedKey && RHO_UNITS[forcedKey]) return RHO_UNITS[forcedKey];
-  const m = Math.abs(Number.isFinite(magnitudeOhmCm) ? magnitudeOhmCm : 0);
-  if (m >= 1) return RHO_UNITS.ohm;
-  if (m >= 1e-3) return RHO_UNITS.m;
-  if (m >= 1e-6) return RHO_UNITS.u;
-  if (m >= 1e-9) return RHO_UNITS.n;
-  return m > 0 ? RHO_UNITS.p : RHO_UNITS.m;
+export const rhoSourceNote = (L) => t(L, "sourceNoteServer");
+
+export function formatRho(value) {
+  if (!Number.isFinite(value)) return "—";
+  const a = Math.abs(value);
+  return value.toFixed(a >= 100 ? 2 : a >= 1 ? 3 : 4);
 }
 
-function adaptiveDecimals(displayValue, fallback) {
-  const a = Math.abs(displayValue);
-  if (a >= 1000) return 1;
-  if (a >= 100) return 2;
-  return fallback;
+export function formatVoltageMV(mV) {
+  if (!Number.isFinite(mV)) return { value: "—", unit: "mV" };
+  const a = Math.abs(mV);
+  if (a >= 1) return { value: mV.toFixed(3), unit: "mV" };
+  if (a >= 1e-3) return { value: (mV * 1e3).toFixed(3), unit: "\u00b5V" };
+  return { value: (mV * 1e6).toFixed(1), unit: "nV" };
 }
 
-export function formatResistivityIn(resistivityOhmCm, scale, decimals) {
-  if (!Number.isFinite(resistivityOhmCm)) return "—";
-  const v = resistivityOhmCm * scale.factor;
-  return v.toFixed(decimals ?? adaptiveDecimals(v, scale.decimals));
+export function formatCurrentMA(mA) {
+  return Number.isFinite(mA) ? mA.toFixed(3) : "—";
 }
 
-export const RHO_READOUT_OHM_THRESHOLD = 1;
-export const RHO_READOUT_SCI_THRESHOLD = 1e4;
+export function formatResistance(ohm) {
+  if (!Number.isFinite(ohm)) return { value: "—", unit: "Ω" };
+  const a = Math.abs(ohm);
+  if (a === 0) return { value: "0.000", unit: "Ω" };
+  if (a >= 1e3) return { value: (ohm / 1e3).toFixed(3), unit: "kΩ" };
+  if (a >= 1) return { value: ohm.toFixed(3), unit: "Ω" };
+  if (a >= 1e-3) return { value: (ohm * 1e3).toFixed(3), unit: "mΩ" };
+  if (a >= 1e-6) return { value: (ohm * 1e6).toFixed(3), unit: "\u00b5Ω" };
+  return { value: (ohm * 1e9).toFixed(1), unit: "nΩ" };
+}
 
-export function formatResistivityReadout(resistivityOhmCm) {
-  if (!Number.isFinite(resistivityOhmCm)) return { value: "—", unit: "Ω·cm" };
-  const a = Math.abs(resistivityOhmCm);
-  if (a > RHO_READOUT_OHM_THRESHOLD * (1 + 1e-12)) {
-    if (a >= RHO_READOUT_SCI_THRESHOLD) return { value: resistivityOhmCm.toExponential(3), unit: "Ω·cm" };
-    return { value: resistivityOhmCm.toPrecision(4), unit: "Ω·cm" };
-  }
-  const m = resistivityOhmCm * 1e3;
-  return { value: m.toFixed(adaptiveDecimals(m, 3)), unit: "mΩ·cm" };
+export function formatFieldOe(oe) {
+  return Number.isFinite(oe) ? oe.toFixed(0) : "—";
 }

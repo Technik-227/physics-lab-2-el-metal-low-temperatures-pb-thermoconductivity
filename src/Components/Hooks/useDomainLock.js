@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 const ALLOWED_HOSTS = [
-  "physics-lab-2-el-metal-low-temperat-two.vercel.app", 
+  "physics-lab-1-el-metal-low-temperat.vercel.app",
   "localhost", // Uncomment this line when developing locally
   // "127.0.0.1", // Uncomment this line when developing locally
 ];

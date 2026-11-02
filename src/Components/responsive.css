@@ -22,17 +22,7 @@
     min-height: 280px !important;
     flex: none !important;
   }
-
-  .lab-info {
-    width: 100% !important;
-    max-width: 100% !important;
-    max-height: none !important;
-    border-left: none !important;
-    border-top: 1px solid rgba(255, 255, 255, 0.07) !important;
-    padding: 16px 14px !important;
-    box-sizing: border-box;
-  }
-
+  
   .lab-header {
     flex-wrap: wrap !important;
     row-gap: 8px;
