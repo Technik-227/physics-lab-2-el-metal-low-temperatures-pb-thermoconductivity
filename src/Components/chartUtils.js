@@ -1,25 +1,27 @@
-import { PHASE, CURVE_IDS, CURVE_META, SWEEP_POINTS } from "./constants";
-import { CURVE_INFO, RHO_UNIT } from "./units";
+import { PHASE, CURVE_IDS, SWEEP_POINTS, T_MIN_K, T_MAX_K } from "./constants";
+import { CURVE_INFO, LAMBDA_UNIT } from "./units";
 
-export const RT_X_MIN_K = 0;
-export const RT_X_MAX_K = 300;
-export const RT_X_STEP_K = 50;
-export const RT_X_TICKS = Object.freeze(Array.from({ length: (RT_X_MAX_K - RT_X_MIN_K) / RT_X_STEP_K + 1 }, (_, i) => RT_X_MIN_K + i * RT_X_STEP_K));
+// x axis: absolute temperature, 0 … 10 K
+export const LT_X_MIN_K = T_MIN_K;
+export const LT_X_MAX_K = T_MAX_K;
+export const LT_X_STEP_K = 1;
+export const LT_X_TICKS = Object.freeze(Array.from({ length: (LT_X_MAX_K - LT_X_MIN_K) / LT_X_STEP_K + 1 }, (_, i) => LT_X_MIN_K + i * LT_X_STEP_K));
 
-export const RHO_Y_MIN = 0;
-export const RHO_Y_MAX = 1000;
-export const RHO_Y_STEP = 200;
-export const RHO_RANGE = Object.freeze({
-  min: RHO_Y_MIN,
-  max: RHO_Y_MAX,
-  step: RHO_Y_STEP,
-  ticks: Object.freeze(Array.from({ length: (RHO_Y_MAX - RHO_Y_MIN) / RHO_Y_STEP + 1 }, (_, i) => RHO_Y_MIN + i * RHO_Y_STEP)),
+// y axis: thermal conductivity, 0 … 140 W/(m·K) (benchmark maximum ≈ 120.3)
+export const LAMBDA_Y_MIN = 0;
+export const LAMBDA_Y_MAX = 140;
+export const LAMBDA_Y_STEP = 20;
+export const LAMBDA_RANGE = Object.freeze({
+  min: LAMBDA_Y_MIN,
+  max: LAMBDA_Y_MAX,
+  step: LAMBDA_Y_STEP,
+  ticks: Object.freeze(Array.from({ length: (LAMBDA_Y_MAX - LAMBDA_Y_MIN) / LAMBDA_Y_STEP + 1 }, (_, i) => LAMBDA_Y_MIN + i * LAMBDA_Y_STEP)),
 });
 
 export const DENSE_POINT_COUNT = 40;
 export const markerRadius = (pointCount, normal = 3.4, dense = 1.5) => (pointCount > DENSE_POINT_COUNT ? dense : normal);
 
-export const RHO_THEME = {
+export const CHART_THEME = {
   paper: "#0f172a",
   axis: "#94a3b8",
   grid: "rgba(255, 255, 255, 0.08)",
@@ -50,17 +52,18 @@ export function seriesOffsetPx(index, count, stepPx = SERIES_JITTER_PX) {
   return (index - (count - 1) / 2) * stepPx;
 }
 
-const isSweeping = (phase) => phase === PHASE.LOWERING_SAMPLE || phase === PHASE.MEASURING;
+const isSweeping = (phase) => phase === PHASE.COOLING || phase === PHASE.MEASURING;
 const isSweepPoint = (p) => Number.isInteger(p.sweepIndex);
 
-export const curveHasPeak = (id) => (CURVE_META[id]?.tp || 0) > 0;
+// every λ(T) curve has a maximum (phonon peak or the common maximum near 4.5 K)
+export const curveHasPeak = () => true;
 
 export function findPeak(rows) {
   let max = -Infinity;
-  for (const p of rows) if (Number.isFinite(p.resistivityRho) && p.resistivityRho > max) max = p.resistivityRho;
+  for (const p of rows) if (Number.isFinite(p.lambdaWmK) && p.lambdaWmK > max) max = p.lambdaWmK;
   if (!(max > 0)) return null;
-  const hits = rows.filter((p) => p.resistivityRho === max);
-  return { rho: max, T: hits[0].T, id: hits[0].id, ids: new Set(hits.map((p) => p.id)) };
+  const hits = rows.filter((p) => p.lambdaWmK === max);
+  return { lambda: max, T: hits[0].T, id: hits[0].id, ids: new Set(hits.map((p) => p.id)) };
 }
 
 export function buildChartModel(state) {
@@ -74,7 +77,7 @@ export function buildChartModel(state) {
   let activeSweepCount = 0;
   let hiddenWithData = false;
   for (const id of CURVE_IDS) {
-    let rows = (state.recorded[id] || []).filter((p) => isNum(p.T) && isNum(p.resistivityRho));
+    let rows = (state.recorded[id] || []).filter((p) => isNum(p.T) && isNum(p.lambdaWmK));
     if (id === curve && sweeping) rows = rows.filter((p) => !isSweepPoint(p) || p.sweepIndex < registered);
 
     const sweepCount = rows.filter(isSweepPoint).length;
@@ -85,7 +88,7 @@ export function buildChartModel(state) {
       continue;
     }
 
-    const sorted = rows.map((p) => ({ ...p, t: p.T, v: p.resistivityRho })).sort((a, b) => a.t - b.t);
+    const sorted = rows.map((p) => ({ ...p, t: p.T, v: p.lambdaWmK })).sort((a, b) => a.t - b.t);
     const points = [];
     for (const p of sorted) {
       const last = points[points.length - 1];
@@ -101,18 +104,18 @@ export function buildChartModel(state) {
   }
 
   return {
-    meta: RHO_UNIT,
+    meta: LAMBDA_UNIT,
     curve,
     curveInfo: CURVE_INFO[curve],
     phase,
     sweeping,
     series,
     progress: { registered: sweeping ? registered : activeSweepCount, total: SWEEP_POINTS, sweeping },
-    range: RHO_RANGE,
+    range: LAMBDA_RANGE,
     live: {
-      active: phase === PHASE.MEASURING && !activeHidden && isNum(state.temperatureK) && isNum(state.resistivityRho),
+      active: phase === PHASE.MEASURING && !activeHidden && isNum(state.temperatureK) && isNum(state.lambdaWmK) && state.lambdaWmK > 0,
       T: isNum(state.temperatureK) ? state.temperatureK : 0,
-      rho: isNum(state.resistivityRho) ? state.resistivityRho : 0,
+      lambda: isNum(state.lambdaWmK) ? state.lambdaWmK : 0,
       fieldH: isNum(state.fieldH) ? state.fieldH : null,
     },
     isEmpty: series.length === 0 && !sweeping && !hiddenWithData,
@@ -132,7 +135,7 @@ const arrayVersion = (arr) => {
 export function getChartSignature(state) {
   const versions = CURVE_IDS.map((id) => arrayVersion(state.recorded[id])).join(".");
   const vis = CURVE_IDS.map((id) => (state.curveVisible[id] === false ? 0 : 1)).join("");
-  const liveT = state.phase === PHASE.MEASURING && isNum(state.temperatureK) ? Math.round(state.temperatureK * 4) : 0;
+  const liveT = state.phase === PHASE.MEASURING && isNum(state.temperatureK) ? Math.round(state.temperatureK * 20) : 0;
   return [state.curve, state.phase, state.sweepRegistered || 0, versions, vis, liveT, state.fieldH, state.language].join("|");
 }
 

@@ -1,3 +1,8 @@
+// ---------------------------------------------------------------------------
+//  Lab 2 — Thermal conductivity of lead (Pb) in the normal and superconducting
+//  states.  Geometry (metres, scene units) + experiment constants + protocol.
+// ---------------------------------------------------------------------------
+
 export const TABLE_TOP_Y = 0.72;
 export const BENCH_TOP_Y = TABLE_TOP_Y;
 export const TABLE_WIDTH = 1.8;
@@ -22,83 +27,76 @@ export const NECK_HEIGHT = SHOULDER_HEIGHT + NECK_STRAIGHT_HEIGHT;
 export const NECK_BASE_Y = DEWAR_TOP_Y + SHOULDER_HEIGHT;
 export const NECK_TOP_Y = NECK_BASE_Y + NECK_STRAIGHT_HEIGHT;
 
+// --- Sample: Pb rod on a copper block --------------------------------------
+export const ROD_DIAMETER_MM = 4.35;
+export const TAP_GAP_MM = 50;
+export const ROD_AREA_MM2 = (Math.PI * ROD_DIAMETER_MM ** 2) / 4;
+
+export const BLOCK_RADIUS = 0.024;
+export const BLOCK_HEIGHT = 0.04;
+export const BLOCK_BASE_Y = DEWAR_FLOOR_Y + 0.006;
+export const BLOCK_TOP_Y = BLOCK_BASE_Y + BLOCK_HEIGHT;
+
+export const ROD_RADIUS = 0.0035;
+export const ROD_BASE_Y = BLOCK_TOP_Y;
+export const TAP_LOWER_Y = ROD_BASE_Y + 0.045;
+export const TAP_UPPER_Y = TAP_LOWER_Y + TAP_GAP_MM / 1000;
+export const ROD_TOP_Y = TAP_UPPER_Y + 0.045;
+export const ROD_LENGTH = ROD_TOP_Y - ROD_BASE_Y;
+
+export const GRADIENT_HEATER_Y = ROD_TOP_Y - 0.014;
+export const GRADIENT_HEATER_HEIGHT = 0.016;
+export const BREAKAWAY_HEATER_Y = BLOCK_BASE_Y + BLOCK_HEIGHT / 2;
+export const BREAKAWAY_HEATER_HEIGHT = 0.026;
+export const SUPPORT_TUBE_RADIUS = 0.006;
+
+// --- Solenoid (coaxial with the rod, centred between the thermocouple taps) --
 export const SOLENOID_RADIUS = 0.04;
-export const SOLENOID_HEIGHT = 0.06;
+export const SOLENOID_HEIGHT = 0.085;
 export const SOLENOID_WIRE_RADIUS = 0.001;
-export const SOLENOID_TURN_COUNT = 24;
+export const SOLENOID_TURN_COUNT = 30;
 export const SOLENOID_FLANGE_THICKNESS = 0.003;
-export const SOLENOID_CENTER_Y = DEWAR_FLOOR_Y + SOLENOID_FLANGE_THICKNESS + SOLENOID_HEIGHT / 2;
+export const SOLENOID_CENTER_Y = (TAP_LOWER_Y + TAP_UPPER_Y) / 2;
 
-export const SOLENOID_OE_PER_AMP = 1330;
-export const SHUNT_RESISTANCE_OHM = 0.5;
+export const SOLENOID_OE_PER_AMP = 650;
 export const HELIUM_TEMPERATURE_K = 4.2;
+export const BATH_TEMPERATURE_K = HELIUM_TEMPERATURE_K;
 
-export const FIELD_H_MIN_OE = 7;
-export const FIELD_H_MAX_OE = 14;
-export const FIELD_H_STEP_OE = 1;
-export const FIELD_H_OPTIONS = Array.from(
-  { length: Math.round((FIELD_H_MAX_OE - FIELD_H_MIN_OE) / FIELD_H_STEP_OE) + 1 },
-  (_, i) => FIELD_H_MIN_OE + i * FIELD_H_STEP_OE,
-);
+// --- Field settings: each field value is one measurement curve ---------------
+export const FIELD_H_OPTIONS = Object.freeze([0, 200, 240, 270, 300, 350]);
+export const FIELD_H_MIN_OE = FIELD_H_OPTIONS[0];
+export const FIELD_H_MAX_OE = FIELD_H_OPTIONS[FIELD_H_OPTIONS.length - 1];
 export const DEFAULT_FIELD_H = FIELD_H_MIN_OE;
 export const MAX_SOLENOID_CURRENT_A = FIELD_H_MAX_OE / SOLENOID_OE_PER_AMP;
 
-export const CRYSTAL_L = 0.014;
-export const CRYSTAL_W = 0.006;
-export const CRYSTAL_T = 0.004;
-export const PIN_X = [-0.005, -0.0017, 0.0017, 0.005];
-export const STAGE_POST_RADIUS = 0.005;
-export const SAMPLE_REST_Y = SOLENOID_CENTER_Y;
-export const PAD_TOP_Y = SAMPLE_REST_Y - CRYSTAL_T / 2;
-
-export const NAPKIN_X = 0.26;
-export const NAPKIN_Z = 0.3;
-export const NAPKIN_SIZE = 0.1;
-export const NAPKIN_TOP_Y = TABLE_TOP_Y + 0.003;
-export const SAMPLE_START = [NAPKIN_X, NAPKIN_TOP_Y + CRYSTAL_T / 2, NAPKIN_Z];
-export const HOVER_Y = NECK_TOP_Y + 0.08;
-export const HOIST_Y = NECK_TOP_Y + 0.25;
-export const HOIST_POST_Z = -0.24;
-export const LOWER_SEGMENT_WEIGHTS = [0.22, 0.28];
-
+// --- Temperature sweep: 1.0 … 9.9 K in 0.1 K steps = 90 points ---------------
 export const T_MIN_K = 0;
-export const T_MAX_K = 300;
-export const SWEEP_POINTS = 100;
-export const GRID_STEP_K = (T_MAX_K - T_MIN_K) / (SWEEP_POINTS - 1);
-export const SWEEP_START_K = 0;
+export const T_MAX_K = 10;
+export const SWEEP_START_K = 1.0;
+export const SWEEP_END_K = 9.9;
+export const GRID_STEP_K = 0.1;
+export const SWEEP_POINTS = Math.round((SWEEP_END_K - SWEEP_START_K) / GRID_STEP_K) + 1;
 
-export const CURVE_IDS = [1, 2, 3, 4, 5, 6, 7, 8];
+export const CURVE_IDS = Object.freeze(FIELD_H_OPTIONS.map((_, i) => i + 1));
 export const DEFAULT_CURVE = 1;
 
-export const FIELD_TO_CURVE = Object.freeze({ 7: 1, 8: 2, 9: 3, 10: 4, 11: 5, 12: 6, 13: 7, 14: 8 });
-export const CURVE_TO_FIELD = Object.freeze(Object.fromEntries(Object.entries(FIELD_TO_CURVE).map(([h, c]) => [c, Number(h)])));
+export const FIELD_TO_CURVE = Object.freeze(Object.fromEntries(FIELD_H_OPTIONS.map((h, i) => [h, i + 1])));
+export const CURVE_TO_FIELD = Object.freeze(Object.fromEntries(FIELD_H_OPTIONS.map((h, i) => [i + 1, h])));
 export const curveForField = (fieldH) => FIELD_TO_CURVE[fieldH] ?? DEFAULT_CURVE;
 export const fieldForCurve = (curve) => CURVE_TO_FIELD[curve] ?? DEFAULT_FIELD_H;
 
-export const CURVE_META = {
-  1: { titleKey: "curveTitleTwoRegime", tp: 92 },
-  2: { titleKey: "curveTitleTwoRegime", tp: 82 },
-  3: { titleKey: "curveTitleTwoRegime", tp: 72 },
-  4: { titleKey: "curveTitleTwoRegime", tp: 65 },
-  5: { titleKey: "curveTitleTwoRegime", tp: 48 },
-  6: { titleKey: "curveTitleTwoRegime", tp: 38 },
-  7: { titleKey: "curveTitleColossal", tp: 28 },
-  8: { titleKey: "curveTitleNoPeak", tp: 0 },
-};
 export const CURVE_COLORS = {
   1: "#22d3ee",
   2: "#ec4899",
   3: "#22c55e",
   4: "#f59e0b",
-  5: "#f97316",
-  6: "#a855f7",
-  7: "#3b82f6",
-  8: "#f1f5f9",
+  5: "#a855f7",
+  6: "#f1f5f9",
 };
 
 export const PHASE = {
   IDLE: "IDLE",
-  LOWERING_SAMPLE: "LOWERING_SAMPLE",
+  COOLING: "COOLING",
   MEASURING: "MEASURING",
   COMPLETED: "COMPLETED",
 };
@@ -120,13 +118,14 @@ export const EVT = { STATE: "STATE" };
 
 export const RENDER_ORDER = { SOLENOID_OVERLAY: 1 };
 
+// --- Materials -------------------------------------------------------------
 export const MAT_FROSTED_STEEL = { color: "#c7ced6", metalness: 0.85, roughness: 0.22 };
 export const MAT_BRASS_FITTING = { color: "#b8944a", metalness: 0.8, roughness: 0.32 };
+export const MAT_COPPER = { color: "#b87333", metalness: 0.9, roughness: 0.3 };
+export const MAT_PB_ROD = { color: "#8b929c", metalness: 0.92, roughness: 0.34 };
 export const MAT_SOLENOID_WIRE = { color: "#c98a2f", metalness: 0.75, roughness: 0.35 };
 export const MAT_GOLD_LEAD = { color: "#e8c25a", metalness: 0.9, roughness: 0.25 };
-export const MAT_BI_CRYSTAL = { color: "#b9a8c4", metalness: 0.92, roughness: 0.2 };
-export const MAT_BI_STEP = { color: "#d8a9a0", metalness: 0.92, roughness: 0.25 };
-export const MAT_NAPKIN = { color: "#f2efe8", roughness: 0.95, metalness: 0 };
+export const MAT_HEATER_WIRE = { color: "#6b7280", metalness: 0.6, roughness: 0.4 };
 export const MAT_INSTRUMENT_CASE = { color: "#1c2128", metalness: 0.55, roughness: 0.45 };
 export const MAT_INSTRUMENT_FACE = { color: "#dbe1e8", roughness: 0.35 };
 export const MAT_TERMINAL = { color: "#8a8f99", metalness: 0.85, roughness: 0.3 };
@@ -142,10 +141,14 @@ export const MAT_LAPTOP_BODY = { color: "#9aa3ad", metalness: 0.8, roughness: 0.
 export const MAT_LAPTOP_BEZEL = { color: "#0b0e12", metalness: 0.2, roughness: 0.6 };
 
 export const LEAD_COLORS = {
-  iPlus: "#ef4444",
-  iMinus: "#3b82f6",
-  vPlus: "#facc15",
-  vMinus: "#22c55e",
+  gradPlus: "#ef4444",
+  gradMinus: "#fb7185",
+  breakPlus: "#f97316",
+  breakMinus: "#facc15",
+  tcPlus: "#22c55e",
+  tcMinus: "#3b82f6",
+  thermPlus: "#e5e7eb",
+  thermMinus: "#94a3b8",
   coilTop: "#f59e0b",
   coilBottom: "#fb7185",
 };

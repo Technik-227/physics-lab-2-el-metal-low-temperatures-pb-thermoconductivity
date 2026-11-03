@@ -79,15 +79,15 @@ export default function Main() {
   const setFieldH = useSimStore((s) => s.setFieldH);
 
   const statusLabel =
-    phase === PHASE.LOWERING_SAMPLE
-      ? L.statusLowering
+    phase === PHASE.COOLING
+      ? L.statusCooling
       : phase === PHASE.MEASURING
       ? L.statusMeasuring
       : phase === PHASE.COMPLETED
       ? L.statusCompleted
       : L.statusReady;
 
-  const isActive = phase === PHASE.LOWERING_SAMPLE || phase === PHASE.MEASURING;
+  const isActive = phase === PHASE.COOLING || phase === PHASE.MEASURING;
   const isDone = phase === PHASE.COMPLETED;
 
   const linkLabel =
@@ -170,7 +170,7 @@ export default function Main() {
           <Canvas shadows camera={{ position: [1.3, 1.5, 1.3], fov: 40 }} style={{ background: "#141820" }}>
             <Scene3D solenoidCurrentA={solenoidCurrentA} />
             <OrbitControls
-              target={[0, 1.0, 0]}
+              target={[0, 0.95, 0]}
               makeDefault
               minPolarAngle={0.1}
               maxPolarAngle={Math.PI / 2 + 0.1}

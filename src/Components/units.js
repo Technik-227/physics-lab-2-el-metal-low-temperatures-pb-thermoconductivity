@@ -1,50 +1,57 @@
-import { CURVE_IDS, CURVE_META, CURVE_COLORS } from "./constants";
-import { t } from "./translations";
+import { CURVE_COLORS, CURVE_IDS, fieldForCurve, FIELD_H_MAX_OE } from "./constants";
+import { t as translate } from "./translations";
 
-export const RHO_UNIT = { symbol: "mΩ·cm", csvColumn: "rho_mOhm_cm" };
+// Thermal conductivity is plotted / tabulated in W/(m·K).
+export const LAMBDA_UNIT = Object.freeze({ symbol: "W/(m\u00b7K)", csvColumn: "lambda_W_mK" });
 
-export const CURVE_INFO = Object.fromEntries(CURVE_IDS.map((id) => [id, { id, color: CURVE_COLORS[id] }]));
+export const CURVE_INFO = Object.freeze(
+  Object.fromEntries(CURVE_IDS.map((id) => [id, Object.freeze({ id, color: CURVE_COLORS[id], fieldH: fieldForCurve(id) })])),
+);
 
-export const getCurveInfo = (id) => CURVE_INFO[id] || CURVE_INFO[CURVE_IDS[0]];
+export const curveLabel = (L, id) => translate(L, "curveLabel", { n: id });
 
-export const curveLabel = (L, id) => t(L, "curveLabel", { n: id });
-
-export const curveTitle = (L, id) => {
-  const p = CURVE_META[id];
-  return p ? t(L, p.titleKey, { tp: p.tp }) : "";
-};
-
-export const rhoSourceNote = (L) => t(L, "sourceNoteServer");
-
-export function formatRho(value) {
-  if (!Number.isFinite(value)) return "—";
-  const a = Math.abs(value);
-  return value.toFixed(a >= 100 ? 2 : a >= 1 ? 3 : 4);
+// Title keys: zero field = pure superconducting run, H above the critical field of the
+// whole sample = pure normal state, in between = the SC branch ends at T*(H).
+export function curveTitle(L, id) {
+  const h = fieldForCurve(id);
+  if (h <= 0) return translate(L, "curveTitleSC");
+  if (h >= FIELD_H_MAX_OE) return translate(L, "curveTitleNormal");
+  return translate(L, "curveTitleMixed", { h });
 }
 
-export function formatVoltageMV(mV) {
-  if (!Number.isFinite(mV)) return { value: "—", unit: "mV" };
-  const a = Math.abs(mV);
-  if (a >= 1) return { value: mV.toFixed(3), unit: "mV" };
-  if (a >= 1e-3) return { value: (mV * 1e3).toFixed(3), unit: "\u00b5V" };
-  return { value: (mV * 1e6).toFixed(1), unit: "nV" };
+export const lambdaSourceNote = (L) => translate(L, "sourceNoteServer");
+
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+
+// λ, W/(m·K)
+export function formatLambda(v) {
+  if (!isNum(v)) return "—";
+  const a = Math.abs(v);
+  return v.toFixed(a >= 100 ? 1 : a >= 10 ? 2 : 3);
 }
 
-export function formatCurrentMA(mA) {
-  return Number.isFinite(mA) ? mA.toFixed(3) : "—";
+// heater power: mW with a µW fallback below 0.1 mW
+export function formatPowerMW(mw) {
+  if (!isNum(mw)) return { value: "—", unit: "mW" };
+  if (Math.abs(mw) >= 0.1 || mw === 0) return { value: mw.toFixed(3), unit: "mW" };
+  return { value: (mw * 1000).toFixed(1), unit: "\u00b5W" };
 }
 
-export function formatResistance(ohm) {
-  if (!Number.isFinite(ohm)) return { value: "—", unit: "Ω" };
-  const a = Math.abs(ohm);
-  if (a === 0) return { value: "0.000", unit: "Ω" };
-  if (a >= 1e3) return { value: (ohm / 1e3).toFixed(3), unit: "kΩ" };
-  if (a >= 1) return { value: ohm.toFixed(3), unit: "Ω" };
-  if (a >= 1e-3) return { value: (ohm * 1e3).toFixed(3), unit: "mΩ" };
-  if (a >= 1e-6) return { value: (ohm * 1e6).toFixed(3), unit: "\u00b5Ω" };
-  return { value: (ohm * 1e9).toFixed(1), unit: "nΩ" };
+// heater / supply voltage: V or mV
+export function formatVoltageV(v) {
+  if (!isNum(v)) return { value: "—", unit: "V" };
+  if (Math.abs(v) >= 0.1 || v === 0) return { value: v.toFixed(3), unit: "V" };
+  return { value: (v * 1000).toFixed(2), unit: "mV" };
 }
 
-export function formatFieldOe(oe) {
-  return Number.isFinite(oe) ? oe.toFixed(0) : "—";
+// thermocouple voltage (input in µV): µV or nV below 0.1 µV
+export function formatMicroVolt(uv) {
+  if (!isNum(uv)) return { value: "—", unit: "\u00b5V" };
+  if (Math.abs(uv) >= 0.1 || uv === 0) return { value: uv.toFixed(3), unit: "\u00b5V" };
+  return { value: (uv * 1000).toFixed(1), unit: "nV" };
 }
+
+export const formatDeltaT = (dT) => (isNum(dT) ? dT.toFixed(4) : "—");
+export const formatCurrentMA = (mA) => (isNum(mA) ? mA.toFixed(3) : "—");
+export const formatFieldOe = (h) => (isNum(h) ? h.toFixed(0) : "—");
+export const formatResistanceOhm = (r) => (isNum(r) ? r.toFixed(r >= 1000 ? 0 : 1) : "—");

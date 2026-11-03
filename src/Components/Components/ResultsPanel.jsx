@@ -1,6 +1,6 @@
 import React from "react";
 import { T, S } from "../styles";
-import { ResistivityChart } from "./ResistivityChart";
+import { LambdaChart } from "./LambdaChart";
 import { MeasurementsTable } from "./MeasurementsTable";
 
 export function ResultsPanel({ L, onCurveChange }) {
@@ -21,7 +21,7 @@ export function ResultsPanel({ L, onCurveChange }) {
       }}
       className="lab-results"
     >
-      <ResistivityChart L={L} onCurveChange={onCurveChange} />
+      <LambdaChart L={L} onCurveChange={onCurveChange} />
       <MeasurementsTable L={L} />
     </aside>
   );

@@ -3,7 +3,7 @@ import { T, S, btnStyle } from "../styles";
 import { CURVE_IDS, PHASE, SWEEP_POINTS } from "../constants";
 import { useSimStore, recordedCount } from "../store";
 import { tableToCsv, allTablesToCsv } from "../physicsEngine";
-import { CURVE_INFO, RHO_UNIT, formatRho, formatVoltageMV, formatResistance, formatFieldOe } from "../units";
+import { CURVE_INFO, LAMBDA_UNIT, formatLambda, formatPowerMW, formatMicroVolt, formatDeltaT, formatFieldOe } from "../units";
 import { findPeak, curveHasPeak } from "../chartUtils";
 import { t as translate, unitLabel } from "../translations";
 
@@ -74,13 +74,12 @@ export function MeasurementsTable({ L }) {
   const clearRecorded = useSimStore((s) => s.clearRecorded);
 
   const info = CURVE_INFO[tableCurve];
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const rows = recorded[tableCurve] || [];
+  const rows = useMemo(() => recorded[tableCurve] || [], [recorded, tableCurve]);
   const counts = useMemo(() => Object.fromEntries(CURVE_IDS.map((id) => [id, recordedCount(recorded, id)])), [recorded]);
 
   const peak = useMemo(() => {
     const hasPeak = curveHasPeak(tableCurve);
-    const sweepingThis = (phase === PHASE.LOWERING_SAMPLE || phase === PHASE.MEASURING) && activeCurve === tableCurve;
+    const sweepingThis = (phase === PHASE.COOLING || phase === PHASE.MEASURING) && activeCurve === tableCurve;
     const sweepDone = rows.filter((p) => Number.isInteger(p.sweepIndex)).length >= SWEEP_POINTS;
     return hasPeak && sweepDone && !sweepingThis ? findPeak(rows) : null;
   }, [rows, tableCurve, phase, activeCurve]);
@@ -90,11 +89,11 @@ export function MeasurementsTable({ L }) {
   const columns = [
     { key: "#", label: "#", w: "7%" },
     { key: "T", label: t("colT"), w: "10%" },
-    { key: "I", label: t("colI"), w: "12%" },
     { key: "H", label: t("colH"), w: "10%" },
-    { key: "U", label: t("colU"), w: "20%" },
-    { key: "R", label: t("colR"), w: "20%" },
-    { key: "rho", label: t("colRhoH", { unit: unit(RHO_UNIT.symbol) }), w: "21%" },
+    { key: "P", label: t("colP"), w: "15%" },
+    { key: "dT", label: t("colDT"), w: "15%" },
+    { key: "U", label: t("colU"), w: "18%" },
+    { key: "lambda", label: t("colLambda", { unit: unit(LAMBDA_UNIT.symbol) }), w: "25%" },
   ];
 
   return (
@@ -105,17 +104,15 @@ export function MeasurementsTable({ L }) {
 
       {peak && (
         <div style={{ fontFamily: T.mono, fontSize: 11, color: PEAK_FG, background: PEAK_BG, borderRadius: 4, padding: "4px 8px" }}>
-          {t("tablePeak", { rho: formatRho(peak.rho), unit: unit(RHO_UNIT.symbol), T: peak.T.toFixed(2), k: unit("K") })}
+          {t("tablePeak", { lambda: formatLambda(peak.lambda), unit: unit(LAMBDA_UNIT.symbol), T: peak.T.toFixed(2), k: unit("K") })}
         </div>
       )}
 
       {rows.length === 0 ? (
-        <p style={{ fontSize: 11, color: T.textDim, margin: 0, lineHeight: 1.5 }}>
-          {t("tableEmptyHint")}
-        </p>
+        <p style={{ fontSize: 11, color: T.textDim, margin: 0, lineHeight: 1.5 }}>{t("tableEmptyHint", { n: SWEEP_POINTS })}</p>
       ) : (
         <div style={{ overflowX: "auto", maxHeight: 280, overflowY: "auto" }}>
-          <table style={{ width: "100%", minWidth: 380, borderCollapse: "collapse", fontFamily: T.mono, fontSize: 10, tableLayout: "fixed" }}>
+          <table style={{ width: "100%", minWidth: 400, borderCollapse: "collapse", fontFamily: T.mono, fontSize: 10, tableLayout: "fixed" }}>
             <thead>
               <tr>
                 {columns.map((c) => (
@@ -127,23 +124,23 @@ export function MeasurementsTable({ L }) {
             </thead>
             <tbody>
               {rows.map((p) => {
-                const v = formatVoltageMV(p.voltageU);
-                const r = formatResistance(p.resistanceR);
+                const pw = formatPowerMW(p.powerMW);
+                const uv = formatMicroVolt(p.thermocoupleUV);
                 const isPeak = peak !== null && peak.ids.has(p.id);
                 const tone = (base) => (isPeak ? PEAK_FG : base);
                 return (
                   <tr key={p.id} style={isPeak ? { background: PEAK_BG } : undefined} aria-label={isPeak ? t("ariaPeakRow") : undefined}>
                     <td style={{ ...cell, color: tone(T.textMut) }}>{p.id}</td>
                     <td style={{ ...cell, color: tone(T.textMut) }}>{p.T.toFixed(2)}</td>
-                    <td style={{ ...cell, color: tone(T.textMut) }}>{p.currentI.toFixed(3)}</td>
                     <td style={{ ...cell, color: tone(T.textMut) }}>{formatFieldOe(p.fieldH)}</td>
                     <td style={{ ...cell, color: tone(T.textMut) }}>
-                      {v.value} {unit(v.unit)}
+                      {pw.value} {unit(pw.unit)}
                     </td>
+                    <td style={{ ...cell, color: tone(T.textMut) }}>{formatDeltaT(p.deltaTK)}</td>
                     <td style={{ ...cell, color: tone(T.textMut) }}>
-                      {r.value} {unit(r.unit)}
+                      {uv.value} {unit(uv.unit)}
                     </td>
-                    <td style={{ ...cell, color: tone(info.color), fontWeight: isPeak ? 700 : 600 }}>{formatRho(p.resistivityRho)}</td>
+                    <td style={{ ...cell, color: tone(info.color), fontWeight: isPeak ? 700 : 600 }}>{formatLambda(p.lambdaWmK)}</td>
                   </tr>
                 );
               })}
@@ -156,14 +153,14 @@ export function MeasurementsTable({ L }) {
         <button
           style={{ ...btnStyle("secondary"), fontSize: 12, flex: "1 1 130px" }}
           disabled={rows.length === 0}
-          onClick={() => download(`sdh_table_${tableCurve}.csv`, tableToCsv(rows))}
+          onClick={() => download(`pb_lambda_table_${tableCurve}.csv`, tableToCsv(rows))}
         >
           {t("btnExportTable", { n: tableCurve })}
         </button>
         <button
           style={{ ...btnStyle("secondary"), fontSize: 12, flex: "1 1 100px" }}
           disabled={total === 0}
-          onClick={() => download("sdh_all_tables.csv", allTablesToCsv(recorded))}
+          onClick={() => download("pb_lambda_all_tables.csv", allTablesToCsv(recorded))}
         >
           {t("btnExportAll")}
         </button>

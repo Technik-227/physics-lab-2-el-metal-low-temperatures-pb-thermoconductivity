@@ -1,15 +1,15 @@
 import React, { useCallback, useId, useMemo, useRef, useState } from "react";
 import { T, S } from "../styles";
-import { CURVE_IDS, PHASE, fieldForCurve } from "../constants";
-import { CURVE_INFO, RHO_UNIT, curveLabel, curveTitle, rhoSourceNote, formatRho, formatVoltageMV, formatResistance, formatFieldOe } from "../units";
+import { CURVE_IDS, PHASE, fieldForCurve, SWEEP_POINTS } from "../constants";
+import { CURVE_INFO, LAMBDA_UNIT, curveLabel, curveTitle, lambdaSourceNote, formatLambda, formatPowerMW, formatMicroVolt, formatDeltaT, formatFieldOe } from "../units";
 import { t as translate, unitLabel } from "../translations";
 import {
-  RT_X_MIN_K,
-  RT_X_MAX_K,
-  RT_X_TICKS,
-  RHO_Y_MIN,
-  RHO_Y_MAX,
-  RHO_THEME as C,
+  LT_X_MIN_K,
+  LT_X_MAX_K,
+  LT_X_TICKS,
+  LAMBDA_Y_MIN,
+  LAMBDA_Y_MAX,
+  CHART_THEME as C,
   buildChartModel,
   formatTick,
   smoothPathD,
@@ -122,8 +122,8 @@ function Marker({ x, y, color, sc, hot = false, base = 3.4 }) {
 }
 
 function ChartFrame({ range, x, y, unitSymbol, kUnit }) {
-  const xStep = RT_X_TICKS[1] - RT_X_TICKS[0];
-  const xMinor = RT_X_TICKS.slice(0, -1).map((tk) => tk + xStep / 2);
+  const xStep = LT_X_TICKS[1] - LT_X_TICKS[0];
+  const xMinor = LT_X_TICKS.slice(0, -1).map((tk) => tk + xStep / 2);
   const yMinor = range.ticks.map((v) => v + range.step / 2).filter((v) => v < range.max);
 
   return (
@@ -131,7 +131,7 @@ function ChartFrame({ range, x, y, unitSymbol, kUnit }) {
       {range.ticks.map((v, i) => (
         <line key={`gy${i}`} x1={X0} x2={X1} y1={y(v)} y2={y(v)} stroke={C.grid} strokeWidth={1} />
       ))}
-      {RT_X_TICKS.filter((tk) => tk > RT_X_MIN_K).map((tk) => (
+      {LT_X_TICKS.filter((tk) => tk > LT_X_MIN_K).map((tk) => (
         <line key={`gx${tk}`} x1={x(tk)} x2={x(tk)} y1={Y0} y2={Y1} stroke={C.grid} strokeWidth={1} />
       ))}
 
@@ -141,14 +141,14 @@ function ChartFrame({ range, x, y, unitSymbol, kUnit }) {
       {yMinor.map((v, i) => (
         <line key={`tym${i}`} x1={X0 - 3} x2={X0} y1={y(v)} y2={y(v)} stroke={C.axis} strokeWidth={1} />
       ))}
-      {RT_X_TICKS.map((tk) => (
+      {LT_X_TICKS.map((tk) => (
         <line key={`tx${tk}`} x1={x(tk)} x2={x(tk)} y1={Y1} y2={Y1 + 5} stroke={C.axis} strokeWidth={1.2} />
       ))}
       {xMinor.map((tk) => (
         <line key={`txm${tk}`} x1={x(tk)} x2={x(tk)} y1={Y1} y2={Y1 + 3} stroke={C.axis} strokeWidth={1} />
       ))}
 
-      {RT_X_TICKS.map((tk) => (
+      {LT_X_TICKS.map((tk) => (
         <text key={`xl${tk}`} x={x(tk)} y={Y1 + 18} fontSize={10} fill={C.textMuted} textAnchor="middle" fontFamily={MONO}>
           {tk}
         </text>
@@ -165,7 +165,7 @@ function ChartFrame({ range, x, y, unitSymbol, kUnit }) {
         T, {kUnit}
       </text>
       <text transform={`translate(14 ${(Y0 + Y1) / 2}) rotate(-90)`} fontSize={12} fill={C.text} textAnchor="middle" fontFamily={MONO}>
-        ρ, {unitSymbol}
+        λ, {unitSymbol}
       </text>
     </>
   );
@@ -177,15 +177,15 @@ function Tooltip({ hit, unitSymbol, L }) {
   const isPeak = Boolean(series.peak && series.peak.ids.has(p.id));
   const flipX = x > WIDTH * 0.58;
   const flipY = y < HEIGHT * 0.38;
-  const v = formatVoltageMV(p.voltageU);
-  const r = formatResistance(p.resistanceR);
+  const pw = formatPowerMW(p.powerMW);
+  const uv = formatMicroVolt(p.thermocoupleUV);
   const rows = [
     ["T", `${p.t.toFixed(2)} ${unit("K")}`],
-    ["I", `${p.currentI.toFixed(3)} ${unit("mA")}`],
     ["H", `${formatFieldOe(p.fieldH)} ${unit("Oe")}`],
-    ["U(H)", `${v.value} ${unit(v.unit)}`],
-    ["R(H)", `${r.value} ${unit(r.unit)}`],
-    ["ρ(H)", `${formatRho(p.v)} ${unitSymbol}`],
+    ["P", `${pw.value} ${unit(pw.unit)}`],
+    ["ΔT", `${formatDeltaT(p.deltaTK)} ${unit("K")}`],
+    ["U_tc", `${uv.value} ${unit(uv.unit)}`],
+    ["λ", `${formatLambda(p.v)} ${unitSymbol}`],
   ];
   const color = series.color;
   return (
@@ -222,7 +222,7 @@ function Tooltip({ hit, unitSymbol, L }) {
   );
 }
 
-function ResistivityPlot({ model, L }) {
+function LambdaPlot({ model, L }) {
   const svgRef = useRef(null);
   const clipId = useId().replace(/:/g, "");
   const [hit, setHit] = useState(null);
@@ -230,8 +230,8 @@ function ResistivityPlot({ model, L }) {
   const unitSymbol = unitLabel(L, meta.symbol);
   const kUnit = unitLabel(L, "K");
 
-  const x = useCallback((tk) => X0 + ((tk - RT_X_MIN_K) / (RT_X_MAX_K - RT_X_MIN_K)) * INNER_W, []);
-  const y = useCallback((v) => Y0 + INNER_H - ((v - RHO_Y_MIN) / (RHO_Y_MAX - RHO_Y_MIN)) * INNER_H, []);
+  const x = useCallback((tk) => X0 + ((tk - LT_X_MIN_K) / (LT_X_MAX_K - LT_X_MIN_K)) * INNER_W, []);
+  const y = useCallback((v) => Y0 + INNER_H - ((v - LAMBDA_Y_MIN) / (LAMBDA_Y_MAX - LAMBDA_Y_MIN)) * INNER_H, []);
 
   const plotted = useMemo(() => {
     const list = series.map((s, si) => {
@@ -272,7 +272,7 @@ function ResistivityPlot({ model, L }) {
     [plotted],
   );
 
-  const label = translate(L, "chartAria", { count: series.length, unit: unitSymbol, min: range.min, max: range.max, tmax: RT_X_MAX_K, k: kUnit });
+  const label = translate(L, "chartAria", { count: series.length, unit: unitSymbol, min: range.min, max: range.max, tmax: LT_X_MAX_K, k: kUnit });
   return (
     <div style={{ position: "relative", background: C.paper, borderRadius: 6, border: "1px solid rgba(148, 163, 184, 0.22)", overflow: "visible" }}>
       <svg
@@ -296,7 +296,7 @@ function ResistivityPlot({ model, L }) {
         <line x1={X0} x2={X1} y1={y(0)} y2={y(0)} stroke={C.zeroLine} strokeWidth={1} />
 
         <g clipPath={`url(#${clipId})`}>
-          {plotted.map(({ series: s, pts, peakPt }) => (
+          {plotted.map(({ series: s, pts }) => (
             <g key={s.id}>
               {s.complete && pts.length >= 2 && (
                 <path d={smoothPathD(pts, Y1)} fill="none" stroke={s.color} strokeWidth={s.active ? 2.2 : 1.7} strokeLinejoin="round" strokeLinecap="round" />
@@ -340,7 +340,7 @@ function ShapeKey({ shape, label, color }) {
   );
 }
 
-export function ResistivityChart({ L, onCurveChange }) {
+export function LambdaChart({ L, onCurveChange }) {
   const t = (key, vars) => translate(L, key, vars);
   const unit = (u) => unitLabel(L, u);
 
@@ -363,7 +363,7 @@ export function ResistivityChart({ L, onCurveChange }) {
 
   return (
     <div style={{ background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
-      <div style={S.secTitle}>{t("secChartRho")}</div>
+      <div style={S.secTitle}>{t("secChartLambda")}</div>
 
       <CurveSelector
         curve={curve}
@@ -375,15 +375,16 @@ export function ResistivityChart({ L, onCurveChange }) {
         L={L}
       />
 
-      <ResistivityPlot model={model} L={L} />
+      <LambdaPlot model={model} L={L} />
 
       {(model.isEmpty || model.allHidden) && (
-        <p style={{ fontSize: 11, color: T.textDim, margin: 0 }}>{t(model.allHidden ? "chartAllHidden" : "chartEmptyHintRho")}</p>
+        <p style={{ fontSize: 11, color: T.textDim, margin: 0 }}>{t(model.allHidden ? "chartAllHidden" : "chartEmptyHintLambda")}</p>
       )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 10, color: T.textMut }}>
         <ShapeKey shape="circle" color={C.textMuted} label={t("legendRecorded")} />
-        <ShapeKey shape="line" color={info.color} label={t("legendCurve")} />
+        <ShapeKey shape="diamond" color={C.textMuted} label={t("stateSC")} />
+        <ShapeKey shape="line" color={info.color} label={t("legendCurve", { n: SWEEP_POINTS })} />
         {peaks.length > 0 && <ShapeKey shape="ring" color={C.textMuted} label={t("legendPeak")} />}
       </div>
 
@@ -398,8 +399,8 @@ export function ResistivityChart({ L, onCurveChange }) {
               <span>
                 {t("chartPeakRow", {
                   curve: curveLabel(L, s.id),
-                  rho: formatRho(s.peak.rho),
-                  unit: unit(RHO_UNIT.symbol),
+                  lambda: formatLambda(s.peak.lambda),
+                  unit: unit(LAMBDA_UNIT.symbol),
                   T: s.peak.T.toFixed(2),
                   k: unit("K"),
                 })}
@@ -409,12 +410,11 @@ export function ResistivityChart({ L, onCurveChange }) {
         </div>
       )}
 
-      <div style={{ fontFamily: MONO, fontSize: 11, color: T.textPri, lineHeight: 1.5, overflowWrap: "anywhere" }}></div>
       <div style={{ fontSize: 11, color: T.textDim }}>
-        {curveLabel(L, curve)} · {curveTitle(L, curve)} · {rhoSourceNote(L)}
+        {curveLabel(L, curve)} · {curveTitle(L, curve)} · {lambdaSourceNote(L)}
       </div>
     </div>
   );
 }
 
-export const RTChart = ResistivityChart;
+export const LTChart = LambdaChart;

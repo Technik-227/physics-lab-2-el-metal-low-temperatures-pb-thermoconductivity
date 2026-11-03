@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useSimStore, setTransport } from "../store";
 import { CMD, EVT } from "../constants";
 
-const WS_PATH = "/ws/schubnikov";
+const WS_PATH = "/ws/thermal";
 const LOCAL_WS_URL = `ws://localhost:8080${WS_PATH}`;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1", ""]);
 const BASE_DELAY_MS = 1000;

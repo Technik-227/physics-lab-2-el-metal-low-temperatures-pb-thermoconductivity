@@ -1,7 +1,7 @@
 import { CURVE_IDS } from "./constants";
 import { CURVE_INFO, curveLabel } from "./units";
 import { getTranslations, t, unitLabel } from "./translations";
-import { RT_X_MIN_K, RT_X_MAX_K, RT_X_TICKS, RHO_Y_MIN, RHO_Y_MAX, RHO_THEME as C, buildChartModel, formatTick, traceSmoothPath, seriesOffsetPx, markerRadius } from "./chartUtils";
+import { LT_X_MIN_K, LT_X_MAX_K, LT_X_TICKS, LAMBDA_Y_MIN, LAMBDA_Y_MAX, CHART_THEME as C, buildChartModel, formatTick, traceSmoothPath, seriesOffsetPx, markerRadius } from "./chartUtils";
 
 const TAU = Math.PI * 2;
 const FONT = "monospace";
@@ -98,15 +98,15 @@ export function drawChartScreen(ctx, w, h, state) {
   const x1 = w - 26 * k;
   const y0 = 66 * k;
   const y1 = h - 58 * k;
-  const X = (t) => x0 + ((t - RT_X_MIN_K) / (RT_X_MAX_K - RT_X_MIN_K)) * (x1 - x0);
-  const Y = (v) => y1 - ((v - RHO_Y_MIN) / (RHO_Y_MAX - RHO_Y_MIN)) * (y1 - y0);
+  const X = (t) => x0 + ((t - LT_X_MIN_K) / (LT_X_MAX_K - LT_X_MIN_K)) * (x1 - x0);
+  const Y = (v) => y1 - ((v - LAMBDA_Y_MIN) / (LAMBDA_Y_MAX - LAMBDA_Y_MIN)) * (y1 - y0);
 
   ctx.font = `${16 * k}px ${FONT}`;
   ctx.lineWidth = 1;
   ctx.strokeStyle = C.grid;
   ctx.fillStyle = C.textMuted;
   ctx.textAlign = "center";
-  for (const t of RT_X_TICKS) {
+  for (const t of LT_X_TICKS) {
     ctx.beginPath();
     ctx.moveTo(X(t), y0);
     ctx.lineTo(X(t), y1);
@@ -128,7 +128,7 @@ export function drawChartScreen(ctx, w, h, state) {
   ctx.save();
   ctx.translate(22 * k, (y0 + y1) / 2);
   ctx.rotate(-Math.PI / 2);
-  ctx.fillText(`ρ, ${unitLabel(L, meta.symbol)}`, 0, 0);
+  ctx.fillText(`λ, ${unitLabel(L, meta.symbol)}`, 0, 0);
   ctx.restore();
 
   ctx.strokeStyle = C.zeroLine;
@@ -169,7 +169,7 @@ export function drawChartScreen(ctx, w, h, state) {
   const live = model.live;
   if (live.active) {
     const cx = Math.min(x1, Math.max(x0, X(live.T)));
-    const cy = Math.min(y1, Y(live.rho));
+    const cy = Math.min(y1, Y(live.lambda));
     ctx.save();
     ctx.setLineDash([6 * k, 5 * k]);
     ctx.strokeStyle = `${curveInfo.color}99`;
@@ -210,7 +210,7 @@ export function drawChartScreen(ctx, w, h, state) {
     ctx.fillStyle = "#64748b";
     ctx.font = `${17 * k}px ${FONT}`;
     ctx.textAlign = "center";
-    ctx.fillText(t(L, model.allHidden ? "chartAllHidden" : "chartEmptyHintRho"), (x0 + x1) / 2, (y0 + y1) / 2);
+    ctx.fillText(t(L, model.allHidden ? "chartAllHidden" : "chartEmptyHintLambda"), (x0 + x1) / 2, (y0 + y1) / 2);
   }
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";

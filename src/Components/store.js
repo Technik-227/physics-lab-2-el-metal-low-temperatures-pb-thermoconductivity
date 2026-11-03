@@ -6,7 +6,7 @@ import {
   CURVE_IDS,
   DEFAULT_CURVE,
   DEFAULT_FIELD_H,
-  SWEEP_START_K,
+  BATH_TEMPERATURE_K,
   SWEEP_POINTS,
   curveForField,
 } from "./constants";
@@ -33,15 +33,21 @@ function normalizePhase(value, fallback) {
 
 const RESET_TELEMETRY = {
   phase: PHASE.IDLE,
-  temperatureK: SWEEP_START_K,
-  currentI: 0,
-  voltageU: 0,
-  resistanceR: 0,
-  resistivityRho: 0,
-  lowerProgress: 0,
+  temperatureK: BATH_TEMPERATURE_K,
+  cooldownProgress: 0,
   elapsedTime: 0,
   isSuperconducting: false,
   sweepRegistered: 0,
+  gradientPowerMW: 0,
+  gradientVoltageV: 0,
+  gradientCurrentMA: 0,
+  breakawayPowerMW: 0,
+  breakawayVoltageV: 0,
+  breakawayCurrentMA: 0,
+  deltaTK: 0,
+  thermocoupleUV: 0,
+  thermometerOhm: 0,
+  lambdaWmK: 0,
 };
 
 const emptyRecorded = () => Object.fromEntries(CURVE_IDS.map((id) => [id, []]));
@@ -52,7 +58,7 @@ export function mergeSweepPoints(recorded, points, fallbackCurve) {
   for (const raw of points || []) {
     if (!raw || typeof raw !== "object") continue;
     const curve = isCurve(raw.curve) ? raw.curve : fallbackCurve;
-    if (!isCurve(curve) || !isNum(raw.temperatureK) || !isNum(raw.resistivityRho)) continue;
+    if (!isCurve(curve) || !isNum(raw.temperatureK) || !isNum(raw.lambdaWmK)) continue;
 
     const sweepIndex = Number.isInteger(raw.index) ? raw.index : null;
     const rows = next[curve] || [];
@@ -62,11 +68,13 @@ export function mergeSweepPoints(recorded, points, fallbackCurve) {
       curve,
       T: raw.temperatureK,
       sc: raw.isSuperconducting,
-      currentI: num(raw.currentI, 0),
       fieldH: num(raw.fieldH, 0),
-      voltageU: num(raw.voltageU, 0),
-      resistanceR: num(raw.resistanceR, 0),
-      resistivityRho: raw.resistivityRho,
+      powerMW: num(raw.powerMW, 0),
+      voltageV: num(raw.voltageV, 0),
+      currentMA: num(raw.currentMA, 0),
+      deltaTK: num(raw.deltaTK, 0),
+      thermocoupleUV: num(raw.thermocoupleUV, 0),
+      lambdaWmK: raw.lambdaWmK,
       sweepIndex,
     });
 
@@ -184,13 +192,19 @@ export const useSimStore = create((set, get) => ({
       const next = {
         phase: frame.phase,
         temperatureK: frame.temperatureK,
-        currentI: frame.currentI,
-        voltageU: frame.voltageU,
-        resistanceR: frame.resistanceR,
-        resistivityRho: frame.resistivityRho,
-        lowerProgress: frame.lowerProgress,
+        cooldownProgress: frame.cooldownProgress,
         elapsedTime: frame.timestamp,
         isSuperconducting: frame.isSuperconducting,
+        gradientPowerMW: frame.gradientPowerMW,
+        gradientVoltageV: frame.gradientVoltageV,
+        gradientCurrentMA: frame.gradientCurrentMA,
+        breakawayPowerMW: frame.breakawayPowerMW,
+        breakawayVoltageV: frame.breakawayVoltageV,
+        breakawayCurrentMA: frame.breakawayCurrentMA,
+        deltaTK: frame.deltaTK,
+        thermocoupleUV: frame.thermocoupleUV,
+        thermometerOhm: frame.thermometerOhm,
+        lambdaWmK: frame.lambdaWmK,
       };
       if (isNum(frame.fieldH)) {
         next.fieldH = normalizeFieldH(frame.fieldH, s.fieldH);
@@ -229,19 +243,26 @@ export const useSimStore = create((set, get) => ({
     const idle = phase === PHASE.IDLE;
     const hasField = isNum(frame.fieldH);
     const fieldH = hasField ? normalizeFieldH(frame.fieldH, s.fieldH) : s.fieldH;
+    const live = (key) => (idle ? 0 : num(frame[key], s[key]));
 
     get().tick({
       phase,
       mode: frame.mode,
       curve: curveForField(fieldH),
-      temperatureK: idle ? SWEEP_START_K : num(frame.temperatureK, s.temperatureK),
-      currentI: idle ? 0 : num(frame.currentI, s.currentI),
-      voltageU: idle ? 0 : num(frame.voltageU, s.voltageU),
-      resistanceR: idle ? 0 : num(frame.resistanceR, s.resistanceR),
-      resistivityRho: idle ? 0 : num(frame.resistivityRho, s.resistivityRho),
-      lowerProgress: idle ? 0 : clamp01(num(frame.lowerProgress, s.lowerProgress)),
+      temperatureK: num(frame.temperatureK, s.temperatureK),
+      cooldownProgress: idle ? 0 : clamp01(num(frame.cooldownProgress, s.cooldownProgress)),
       timestamp: idle ? 0 : num(frame.timestamp, s.elapsedTime),
       isSuperconducting: !idle && typeof frame.isSuperconducting === "boolean" ? frame.isSuperconducting : false,
+      gradientPowerMW: live("gradientPowerMW"),
+      gradientVoltageV: live("gradientVoltageV"),
+      gradientCurrentMA: live("gradientCurrentMA"),
+      breakawayPowerMW: live("breakawayPowerMW"),
+      breakawayVoltageV: live("breakawayVoltageV"),
+      breakawayCurrentMA: live("breakawayCurrentMA"),
+      deltaTK: live("deltaTK"),
+      thermocoupleUV: live("thermocoupleUV"),
+      thermometerOhm: num(frame.thermometerOhm, s.thermometerOhm),
+      lambdaWmK: live("lambdaWmK"),
       fieldH: hasField ? fieldH : undefined,
       solenoidCurrentA: frame.solenoidCurrentA,
       points: idle ? undefined : frame.points,

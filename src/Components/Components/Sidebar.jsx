@@ -9,11 +9,15 @@ import {
   FIELD_H_MIN_OE,
   FIELD_H_MAX_OE,
   SOLENOID_OE_PER_AMP,
-  SHUNT_RESISTANCE_OHM,
+  ROD_DIAMETER_MM,
+  TAP_GAP_MM,
   HELIUM_TEMPERATURE_K,
+  SWEEP_START_K,
+  SWEEP_END_K,
+  SWEEP_POINTS,
   curveForField,
 } from "../constants";
-import { CURVE_INFO, curveLabel, formatFieldOe } from "../units";
+import { CURVE_INFO, curveLabel, formatFieldOe, curveTitle } from "../units";
 import { t as translate, unitLabel } from "../translations";
 
 const card = { background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 };
@@ -89,6 +93,7 @@ export function Sidebar({ L, onStartSweep, onRunStep, onReset, onFieldChange }) 
   const sweepMode = useSimStore((s) => s.sweepMode);
   const fieldH = useSimStore((s) => s.fieldH);
   const setFieldH = useSimStore((s) => s.setFieldH);
+  const setSweepMode = useSimStore((s) => s.setSweepMode);
   const selectField = onFieldChange || setFieldH;
   const connected = useSimStore((s) => s.connectionStatus === "open");
 
@@ -97,7 +102,7 @@ export function Sidebar({ L, onStartSweep, onRunStep, onReset, onFieldChange }) 
   const info = CURVE_INFO[curve];
   const curveName = curveLabel(L, curve);
   const isIdle = phase === PHASE.IDLE;
-  const isLowering = phase === PHASE.LOWERING_SAMPLE;
+  const isCooling = phase === PHASE.COOLING;
   const isMeasuring = phase === PHASE.MEASURING;
   const isDone = phase === PHASE.COMPLETED;
   const discrete = sweepMode === SWEEP_MODE.DISCRETE;
@@ -105,12 +110,13 @@ export function Sidebar({ L, onStartSweep, onRunStep, onReset, onFieldChange }) 
 
   const constantRows = [
     { label: t("constSolenoid"), value: String(SOLENOID_OE_PER_AMP), unit: t("unitOePerA") },
-    { label: t("constShunt"), value: String(SHUNT_RESISTANCE_OHM), unit: unit("Ω") },
-    { label: t("constHelium"), value: String(HELIUM_TEMPERATURE_K), unit: unit("K") },
+    { label: t("constRodDiameter"), value: ROD_DIAMETER_MM.toFixed(2), unit: unit("mm") },
+    { label: t("constTapGap"), value: String(TAP_GAP_MM), unit: unit("mm") },
+    { label: t("constHelium"), value: HELIUM_TEMPERATURE_K.toFixed(1), unit: unit("K") },
   ];
 
-  const startLabel = isLowering
-    ? t("btnLowering")
+  const startLabel = isCooling
+    ? t("btnCooling")
     : isDone
     ? t("btnDone")
     : !isIdle && !discrete
@@ -143,6 +149,26 @@ export function Sidebar({ L, onStartSweep, onRunStep, onReset, onFieldChange }) 
           <span style={{ fontSize: 11, color: T.textMut }}>
             {t("hintFieldCurve")}: <span style={{ color: info.color, fontFamily: T.mono, fontWeight: 700 }}>{curveName}</span>
           </span>
+          <span style={{ fontSize: 10, color: T.textDim, lineHeight: 1.4 }}>{curveTitle(L, curve)}</span>
+        </ParamRow>
+
+        <ParamRow label={t("labelSweepMode")}>
+          <ChipGroup
+            options={[SWEEP_MODE.CONTINUOUS, SWEEP_MODE.DISCRETE]}
+            activeKey={sweepMode}
+            onSelect={setSweepMode}
+            disabled={!connected || !isIdle}
+            formatLabel={(m) => (m === SWEEP_MODE.CONTINUOUS ? t("modeContinuous") : t("modeDiscrete"))}
+          />
+          <span style={{ fontSize: 10, color: T.textDim, lineHeight: 1.4 }}>
+            {t(discrete ? "sweepSummaryDiscrete" : "sweepSummaryAuto", {
+              from: SWEEP_START_K.toFixed(1),
+              to: SWEEP_END_K.toFixed(1),
+              k: unit("K"),
+              n: SWEEP_POINTS,
+              step: GRID_STEP_K.toFixed(1),
+            })}
+          </span>
         </ParamRow>
       </div>
 
@@ -156,7 +182,7 @@ export function Sidebar({ L, onStartSweep, onRunStep, onReset, onFieldChange }) 
           onClick={isIdle ? onStartSweep : onRunStep}
           disabled={!connected || (discrete ? !(isIdle || isMeasuring) : !isIdle)}
         >
-          {discrete && isMeasuring ? `${t("btnRunStep")} (+${GRID_STEP_K.toFixed(2)} ${unit("K")})` : startLabel}
+          {discrete && isMeasuring ? `${t("btnRunStep")} (+${GRID_STEP_K.toFixed(1)} ${unit("K")})` : startLabel}
         </button>
         <button style={btnStyle("secondary")} onClick={onReset} disabled={!connected || isIdle}>
           {t("btnReset")}

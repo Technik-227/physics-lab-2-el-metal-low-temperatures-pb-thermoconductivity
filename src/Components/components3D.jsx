@@ -14,6 +14,21 @@ import {
   NECK_RADIUS,
   NECK_BASE_Y,
   NECK_TOP_Y,
+  BLOCK_RADIUS,
+  BLOCK_HEIGHT,
+  BLOCK_BASE_Y,
+  BLOCK_TOP_Y,
+  ROD_RADIUS,
+  ROD_BASE_Y,
+  ROD_TOP_Y,
+  ROD_LENGTH,
+  TAP_LOWER_Y,
+  TAP_UPPER_Y,
+  GRADIENT_HEATER_Y,
+  GRADIENT_HEATER_HEIGHT,
+  BREAKAWAY_HEATER_Y,
+  BREAKAWAY_HEATER_HEIGHT,
+  SUPPORT_TUBE_RADIUS,
   SOLENOID_RADIUS,
   SOLENOID_HEIGHT,
   SOLENOID_CENTER_Y,
@@ -21,17 +36,6 @@ import {
   SOLENOID_WIRE_RADIUS,
   SOLENOID_FLANGE_THICKNESS,
   MAX_SOLENOID_CURRENT_A,
-  CRYSTAL_L,
-  CRYSTAL_W,
-  CRYSTAL_T,
-  PIN_X,
-  STAGE_POST_RADIUS,
-  PAD_TOP_Y,
-  NAPKIN_X,
-  NAPKIN_Z,
-  NAPKIN_SIZE,
-  HOIST_Y,
-  HOIST_POST_Z,
   RENDER_ORDER,
   LEAD_COLORS,
   LAPTOP_TILT_DEG,
@@ -43,12 +47,12 @@ import {
   MAT_CRYOSTAT_SHELL_SOLID,
   MAT_CRYOSTAT_BASE_PLATE,
   MAT_BRASS_FITTING,
+  MAT_COPPER,
+  MAT_PB_ROD,
+  MAT_HEATER_WIRE,
   MAT_SOLENOID_WIRE,
   MAT_SOLENOID_FORMER,
   MAT_GOLD_LEAD,
-  MAT_BI_CRYSTAL,
-  MAT_BI_STEP,
-  MAT_NAPKIN,
   MAT_INSTRUMENT_CASE,
   MAT_INSTRUMENT_FACE,
   MAT_TERMINAL,
@@ -59,13 +63,18 @@ import {
   MAT_LAPTOP_BEZEL,
 } from "./constants";
 import { useSimStore } from "./store";
-import { samplePathPosition } from "./physicsEngine";
-import { formatVoltageMV, formatResistance, formatRho } from "./units";
+import {
+  formatPowerMW,
+  formatVoltageV,
+  formatMicroVolt,
+  formatCurrentMA,
+  formatDeltaT,
+  formatResistanceOhm,
+} from "./units";
 import { drawChartScreen } from "./canvasChart";
 import { getTranslations, t as translate, unitLabel } from "./translations";
 import { getChartSignature } from "./chartUtils";
 
-const UP = new THREE.Vector3(0, 1, 0);
 const WIRE_Y = TABLE_TOP_Y + 0.007;
 const TAU = Math.PI * 2;
 
@@ -103,8 +112,10 @@ function RoutedWire({ points, color, radius = 0.0016 }) {
 const INSTR_DIM = { w: 0.2, h: 0.11, d: 0.2 };
 const makeInstr = (x, z) => ({ pos: [x, z], rotY: yawToward([x, z]), ...INSTR_DIM });
 const INSTR = {
-  source: makeInstr(-0.5, 0.1),
-  nano: makeInstr(-0.3, 0.48),
+  gradient: makeInstr(-0.55, 0.12),
+  breakaway: makeInstr(-0.55, -0.26),
+  thermo: makeInstr(-0.32, 0.46),
+  thermometer: makeInstr(0.08, 0.46),
   psu: makeInstr(0.12, -0.4),
 };
 const LAPTOP_POS = [0.5, TABLE_TOP_Y, 0.02];
@@ -154,7 +165,7 @@ const SCR_H = 160;
 const HIST_LEN = 96;
 const PHASE_CHIP = {
   [PHASE.IDLE]: { key: "chipStandby", color: "#64748b" },
-  [PHASE.LOWERING_SAMPLE]: { key: "chipLoad", color: "#f59e0b" },
+  [PHASE.COOLING]: { key: "chipCooling", color: "#38bdf8" },
   [PHASE.MEASURING]: { key: "chipMeasuring", color: "#48d68a", measuring: true },
   [PHASE.COMPLETED]: { key: "chipDone", color: "#4a9eff" },
 };
@@ -328,42 +339,64 @@ function InstrumentScreen({ width, height, labelKey, color, readout }) {
   );
 }
 
+const asText = (L, f) => ({ text: f.value, unit: unitLabel(L, f.unit) });
+const vLine = (L, volts) => {
+  const f = formatVoltageV(volts);
+  return translate(L, "instVoltage", { v: f.value, u: unitLabel(L, f.unit) });
+};
+
 const READOUT = {
-  source: (s, L) => ({
-    target: s.currentI,
-    tau: 0.18,
-    eps: 1e-4,
+  gradient: (s, L) => ({
+    target: s.gradientPowerMW,
+    tau: 0.12,
+    eps: 1e-5,
     seed: 11,
-    ripple: 0.0016,
-    format: (v) => ({ text: v.toFixed(3), unit: unitLabel(L, "mA") }),
-    bar: s.sweepRegistered / SWEEP_POINTS,
-    left: translate(L, "instReg", { n: s.sweepRegistered, total: SWEEP_POINTS }),
-    right: translate(L, "instTemp", { t: s.temperatureK.toFixed(1) }),
+    ripple: 0.002 * s.gradientPowerMW,
+    format: (v) => asText(L, formatPowerMW(v)),
+    bar: s.gradientPowerMW / 6,
+    left: vLine(L, s.gradientVoltageV),
+    right: translate(L, "instCurrent", { i: formatCurrentMA(s.gradientCurrentMA) }),
   }),
-  nano: (s, L) => {
-    const res = formatResistance(s.resistanceR);
-    return {
-      target: s.voltageU,
-      tau: 0.08,
-      eps: 1e-7,
-      seed: 23,
-      format: (v) => {
-        const u = formatVoltageMV(v);
-        return { text: u.value, unit: unitLabel(L, u.unit) };
-      },
-      spark: true,
-      left: `R ${res.value} ${unitLabel(L, res.unit)}`,
-      right: `ρ ${formatRho(s.resistivityRho)} ${unitLabel(L, "mΩ·cm")}`,
-    };
-  },
+  breakaway: (s, L) => ({
+    target: s.breakawayPowerMW,
+    tau: 0.2,
+    eps: 1e-5,
+    seed: 17,
+    ripple: 0.002 * s.breakawayPowerMW,
+    format: (v) => asText(L, formatPowerMW(v)),
+    bar: s.breakawayPowerMW / 20,
+    left: vLine(L, s.breakawayVoltageV),
+    right: translate(L, "instCurrent", { i: formatCurrentMA(s.breakawayCurrentMA) }),
+  }),
+  thermo: (s, L) => ({
+    target: s.thermocoupleUV,
+    tau: 0.08,
+    eps: 1e-4,
+    seed: 23,
+    format: (v) => asText(L, formatMicroVolt(v)),
+    spark: true,
+    left: translate(L, "instDeltaT", { d: formatDeltaT(s.deltaTK) }),
+    right: translate(L, "instTemp", { t: s.temperatureK.toFixed(2) }),
+  }),
+  thermometer: (s, L) => ({
+    target: s.temperatureK,
+    tau: 0.1,
+    eps: 1e-3,
+    seed: 29,
+    ripple: 0.002,
+    format: (v) => ({ text: v.toFixed(3), unit: unitLabel(L, "K") }),
+    bar: s.sweepRegistered / SWEEP_POINTS,
+    left: translate(L, "instResistance", { r: formatResistanceOhm(s.thermometerOhm) }),
+    right: translate(L, "instReg", { n: s.sweepRegistered, total: SWEEP_POINTS }),
+  }),
   psu: (s, L) => ({
     target: s.fieldH,
     tau: 0.25,
     eps: 1e-3,
     seed: 37,
-    format: (v) => ({ text: v.toFixed(2), unit: unitLabel(L, "Oe") }),
+    format: (v) => ({ text: v.toFixed(1), unit: unitLabel(L, "Oe") }),
     bar: (s.fieldH - FIELD_H_MIN_OE) / (FIELD_H_MAX_OE - FIELD_H_MIN_OE),
-    left: translate(L, "instCoil", { i: (s.solenoidCurrentA * 1000).toFixed(2) }),
+    left: translate(L, "instCoil", { i: (s.solenoidCurrentA * 1000).toFixed(1) }),
     right: `${FIELD_H_MIN_OE}–${FIELD_H_MAX_OE} ${unitLabel(L, "Oe")}`,
   }),
 };
@@ -603,108 +636,6 @@ function Table() {
   );
 }
 
-function Napkin() {
-  return (
-    <group position={[NAPKIN_X, TABLE_TOP_Y, NAPKIN_Z]} rotation={[0, 0.5, 0]}>
-      <mesh position={[0, 0.0015, 0]} receiveShadow castShadow>
-        <boxGeometry args={[NAPKIN_SIZE, 0.003, NAPKIN_SIZE]} />
-        <meshStandardMaterial {...MAT_NAPKIN} />
-      </mesh>
-      <mesh position={[NAPKIN_SIZE * 0.3, 0.004, -NAPKIN_SIZE * 0.3]} rotation={[0.1, 0.4, 0.05]} receiveShadow>
-        <boxGeometry args={[NAPKIN_SIZE * 0.4, 0.0015, NAPKIN_SIZE * 0.4]} />
-        <meshStandardMaterial {...MAT_NAPKIN} />
-      </mesh>
-    </group>
-  );
-}
-
-function HoistRig() {
-  const topY = HOIST_Y + 0.012;
-  const h = topY - TABLE_TOP_Y;
-  const armLen = Math.abs(HOIST_POST_Z);
-  return (
-    <group>
-      <mesh position={[0, TABLE_TOP_Y + 0.005, HOIST_POST_Z]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.035, 0.04, 0.01, 24]} />
-        <meshStandardMaterial {...MAT_FRAME_METAL} />
-      </mesh>
-      <mesh position={[0, TABLE_TOP_Y + h / 2, HOIST_POST_Z]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.007, 0.007, h, 16]} />
-        <meshStandardMaterial {...MAT_FRAME_METAL} />
-      </mesh>
-      <mesh position={[0, topY, HOIST_POST_Z / 2]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.005, 0.005, armLen, 12]} />
-        <meshStandardMaterial {...MAT_FRAME_METAL} />
-      </mesh>
-      <mesh position={[0, HOIST_Y, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-        <cylinderGeometry args={[0.009, 0.009, 0.006, 20]} />
-        <meshStandardMaterial {...MAT_BRASS_FITTING} />
-      </mesh>
-    </group>
-  );
-}
-
-function SampleCarrier() {
-  const crystal = useRef();
-  const thread = useRef();
-  const shown = useRef(0);
-  const dir = useMemo(() => new THREE.Vector3(), []);
-
-  useFrame((_, dt) => {
-    const p = useSimStore.getState().lowerProgress;
-    const step = Math.min(dt, 0.1);
-    if (p >= shown.current) {
-      const gap = p - shown.current;
-      shown.current = gap < 1e-4 ? p : shown.current + gap * (1 - Math.exp(-step * 20));
-    } else {
-      shown.current = Math.max(p, shown.current - step * 0.5);
-    }
-    const [x, y, z] = samplePathPosition(shown.current);
-    if (crystal.current) {
-      crystal.current.position.set(x, y, z);
-      crystal.current.rotation.y = 0.2 + 0.6 * (1 - shown.current);
-    }
-    if (thread.current) {
-      const hx = 0;
-      const hy = HOIST_Y - 0.012;
-      const hz = 0;
-      dir.set(x - hx, y + CRYSTAL_T / 2 + 0.003 - hy, z - hz);
-      const len = dir.length();
-      thread.current.visible = shown.current > 0.001;
-      thread.current.position.set((x + hx) / 2, (y + CRYSTAL_T / 2 + 0.003 + hy) / 2, (z + hz) / 2);
-      thread.current.scale.set(1, len, 1);
-      thread.current.quaternion.setFromUnitVectors(UP, dir.normalize());
-    }
-  });
-
-  return (
-    <>
-      <mesh ref={thread} visible={false}>
-        <cylinderGeometry args={[0.0005, 0.0005, 1, 5]} />
-        <meshStandardMaterial color="#d9d4c7" roughness={0.9} />
-      </mesh>
-      <group ref={crystal}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[CRYSTAL_L, CRYSTAL_T, CRYSTAL_W]} />
-          <meshStandardMaterial {...MAT_BI_CRYSTAL} />
-        </mesh>
-        <mesh position={[0.001, CRYSTAL_T * 0.55, 0]} castShadow>
-          <boxGeometry args={[CRYSTAL_L * 0.62, CRYSTAL_T * 0.4, CRYSTAL_W * 0.66]} />
-          <meshStandardMaterial {...MAT_BI_STEP} />
-        </mesh>
-        <mesh position={[0.002, CRYSTAL_T * 0.85, 0]} castShadow>
-          <boxGeometry args={[CRYSTAL_L * 0.3, CRYSTAL_T * 0.25, CRYSTAL_W * 0.36]} />
-          <meshStandardMaterial {...MAT_BI_CRYSTAL} />
-        </mesh>
-        <mesh position={[0, CRYSTAL_T / 2 + 0.003, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.0022, 0.0004, 6, 14]} />
-          <meshStandardMaterial {...MAT_GOLD_LEAD} />
-        </mesh>
-      </group>
-    </>
-  );
-}
-
 function vesselProfile({ radius, baseY, wallTopY, neckBaseY, neckTopY, neckRadius, fillet = 0.01 }) {
   const pts = [new THREE.Vector2(0.0005, baseY)];
   pts.push(new THREE.Vector2(radius - fillet, baseY));
@@ -849,61 +780,155 @@ function Solenoid({ currentA }) {
   );
 }
 
-function SampleStage() {
-  const h = PAD_TOP_Y - DEWAR_FLOOR_Y;
+function Helix({ radius, height, turns, wireRadius, y, material, emissive, intensity }) {
+  const geometry = useMemo(() => {
+    const per = 12;
+    const total = Math.round(turns * per);
+    const span = height - 2 * wireRadius;
+    const pts = [];
+    for (let i = 0; i <= total; i++) {
+      const t = i / total;
+      const a = t * turns * TAU;
+      pts.push(new THREE.Vector3(Math.cos(a) * radius, -span / 2 + t * span, Math.sin(a) * radius));
+    }
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), total, wireRadius, 6, false);
+  }, [radius, height, turns, wireRadius]);
+  return (
+    <mesh geometry={geometry} position={[0, y, 0]} castShadow>
+      <meshStandardMaterial {...material} emissive={emissive} emissiveIntensity={intensity} />
+    </mesh>
+  );
+}
+
+const THERMOMETER_POS = [0.014, BLOCK_TOP_Y + 0.004, 0];
+const THERMOMETER_HALF = 0.006;
+
+function RodAssembly() {
+  const gradK = useSimStore((s) => Math.round(Math.min(1, s.gradientPowerMW / 6) * 10) / 10);
+  const breakK = useSimStore((s) => Math.round(Math.min(1, s.breakawayPowerMW / 20) * 10) / 10);
+  const rodMid = (ROD_BASE_Y + ROD_TOP_Y) / 2;
+  const tubeTop = NECK_TOP_Y + 0.06;
+  const tubeLen = tubeTop - ROD_TOP_Y;
+  const feet = [0, 1, 2].map((i) => (i * TAU) / 3 + 0.4);
+
   return (
     <group>
-      <mesh position={[0, DEWAR_FLOOR_Y + 0.0015, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.016, 0.016, 0.003, 32]} />
-        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      {feet.map((a, i) => (
+        <mesh key={i} position={[Math.cos(a) * 0.016, DEWAR_FLOOR_Y + 0.003, Math.sin(a) * 0.016]} castShadow>
+          <cylinderGeometry args={[0.004, 0.004, 0.006, 12]} />
+          <meshStandardMaterial {...MAT_FRAME_METAL} />
+        </mesh>
+      ))}
+
+      {/* copper block (thermal anchor) with breakaway heater */}
+      <mesh position={[0, BLOCK_BASE_Y + BLOCK_HEIGHT / 2, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[BLOCK_RADIUS, BLOCK_RADIUS, BLOCK_HEIGHT, 40]} />
+        <meshStandardMaterial {...MAT_COPPER} />
       </mesh>
-      <mesh position={[0, DEWAR_FLOOR_Y + h / 2, 0]} castShadow>
-        <cylinderGeometry args={[STAGE_POST_RADIUS, STAGE_POST_RADIUS, h, 16]} />
-        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      <Helix
+        radius={BLOCK_RADIUS + 0.0015}
+        height={BREAKAWAY_HEATER_HEIGHT}
+        turns={10}
+        wireRadius={0.0007}
+        y={BREAKAWAY_HEATER_Y}
+        material={MAT_HEATER_WIRE}
+        emissive="#f97316"
+        intensity={breakK > 0 ? 0.25 + 1.1 * breakK : 0}
+      />
+
+      {/* carbon thermometer on the block */}
+      <mesh position={THERMOMETER_POS} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <cylinderGeometry args={[0.0035, 0.0035, THERMOMETER_HALF * 1.6, 12]} />
+        <meshStandardMaterial color="#7a4e2a" roughness={0.7} metalness={0.1} />
       </mesh>
-      <mesh position={[0, PAD_TOP_Y - 0.00075, 0]} castShadow>
-        <cylinderGeometry args={[0.011, 0.011, 0.0015, 24]} />
-        <meshStandardMaterial {...MAT_BRASS_FITTING} />
+
+      {/* lead rod */}
+      <mesh position={[0, rodMid, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[ROD_RADIUS, ROD_RADIUS, ROD_LENGTH, 32]} />
+        <meshStandardMaterial {...MAT_PB_ROD} />
       </mesh>
-      {PIN_X.map((x, i) => (
-        <mesh key={i} position={[x, PAD_TOP_Y + 0.0008, 0]}>
-          <sphereGeometry args={[0.0011, 10, 10]} />
+
+      {/* differential thermocouple taps */}
+      {[TAP_LOWER_Y, TAP_UPPER_Y].map((y) => (
+        <mesh key={y} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <torusGeometry args={[ROD_RADIUS + 0.0007, 0.0007, 8, 24]} />
           <meshStandardMaterial {...MAT_GOLD_LEAD} />
         </mesh>
       ))}
+
+      {/* gradient heater */}
+      <Helix
+        radius={ROD_RADIUS + 0.0012}
+        height={GRADIENT_HEATER_HEIGHT}
+        turns={8}
+        wireRadius={0.0006}
+        y={GRADIENT_HEATER_Y}
+        material={MAT_HEATER_WIRE}
+        emissive="#ef4444"
+        intensity={gradK > 0 ? 0.25 + 1.2 * gradK : 0}
+      />
+
+      {/* suspension tube through the neck */}
+      <mesh position={[0, ROD_TOP_Y + tubeLen / 2, 0]} castShadow>
+        <cylinderGeometry args={[SUPPORT_TUBE_RADIUS, SUPPORT_TUBE_RADIUS, tubeLen, 20]} />
+        <meshStandardMaterial {...MAT_FRAME_METAL} />
+      </mesh>
+      <mesh position={[0, ROD_TOP_Y + 0.004, 0]} castShadow>
+        <cylinderGeometry args={[0.011, 0.011, 0.008, 24]} />
+        <meshStandardMaterial {...MAT_BRASS_FITTING} />
+      </mesh>
+      <mesh position={[0, NECK_TOP_Y + 0.016, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[NECK_RADIUS + 0.014, NECK_RADIUS + 0.014, 0.012, 40]} />
+        <meshStandardMaterial {...MAT_BRASS_FITTING} />
+      </mesh>
     </group>
   );
 }
 
 const COIL_LEAD_R = SOLENOID_RADIUS + 0.016;
 const COIL_LEAD_Z = 0.006;
+const deg = (d) => (d * Math.PI) / 180;
+
+// route a lead from a component down to the dewar floor at radius r / angle a
+function dropLead(from, angle, r, sag = 0.008) {
+  const floor = DEWAR_FLOOR_Y;
+  const [fx, fy, fz] = from;
+  const cx = Math.cos(angle);
+  const sz = Math.sin(angle);
+  const yMid = Math.min(fy - 0.004, Math.max(floor + 0.012, fy - 0.02));
+  return [
+    from,
+    [(fx + r * cx) / 2, fy - sag, (fz + r * sz) / 2],
+    [r * cx, yMid, r * sz],
+    [r * cx, (yMid + floor) / 2, r * sz],
+    [r * cx, floor + 0.004, r * sz],
+  ];
+}
 
 function useLeads() {
   return useMemo(() => {
     const floor = DEWAR_FLOOR_Y;
     const yTop = SOLENOID_CENTER_Y + SOLENOID_HEIGHT / 2;
     const yBot = SOLENOID_CENTER_Y - SOLENOID_HEIGHT / 2;
+    const rh = ROD_RADIUS + 0.0012;
+    const rb = BLOCK_RADIUS + 0.0015;
+    const rt = ROD_RADIUS + 0.0007;
 
-    const sampleTargets = [
-      { inst: INSTR.source, side: -1 },
-      { inst: INSTR.nano, side: -1 },
-      { inst: INSTR.nano, side: 1 },
-      { inst: INSTR.source, side: 1 },
+    const specs = [
+      { from: [rh, GRADIENT_HEATER_Y + GRADIENT_HEATER_HEIGHT / 2, 0], a: deg(20), r: 0.03, inst: INSTR.gradient, side: -1, color: LEAD_COLORS.gradPlus },
+      { from: [rh, GRADIENT_HEATER_Y - GRADIENT_HEATER_HEIGHT / 2, 0], a: deg(56), r: 0.031, inst: INSTR.gradient, side: 1, color: LEAD_COLORS.gradMinus },
+      { from: [-rt, TAP_UPPER_Y, 0], a: deg(92), r: 0.03, inst: INSTR.thermo, side: -1, color: LEAD_COLORS.tcPlus },
+      { from: [-rt, TAP_LOWER_Y, 0], a: deg(128), r: 0.031, inst: INSTR.thermo, side: 1, color: LEAD_COLORS.tcMinus },
+      { from: [THERMOMETER_POS[0], THERMOMETER_POS[1], THERMOMETER_HALF], a: deg(164), r: 0.03, inst: INSTR.thermometer, side: -1, color: LEAD_COLORS.thermPlus, sag: -0.002 },
+      { from: [THERMOMETER_POS[0], THERMOMETER_POS[1], -THERMOMETER_HALF], a: deg(200), r: 0.031, inst: INSTR.thermometer, side: 1, color: LEAD_COLORS.thermMinus, sag: -0.002 },
+      { from: [rb, BREAKAWAY_HEATER_Y + BREAKAWAY_HEATER_HEIGHT / 2, 0], a: deg(236), r: 0.03, inst: INSTR.breakaway, side: -1, color: LEAD_COLORS.breakPlus, sag: 0.002 },
+      { from: [rb, BREAKAWAY_HEATER_Y - BREAKAWAY_HEATER_HEIGHT / 2, 0], a: deg(272), r: 0.031, inst: INSTR.breakaway, side: 1, color: LEAD_COLORS.breakMinus, sag: 0.002 },
     ];
-    const colors = [LEAD_COLORS.iPlus, LEAD_COLORS.vPlus, LEAD_COLORS.vMinus, LEAD_COLORS.iMinus];
-    const sample = PIN_X.map((px, i) => {
-      const a = Math.PI / 4 + (i * Math.PI) / 2;
-      const dx = 0.013 * Math.cos(a);
-      const dz = 0.013 * Math.sin(a);
-      const top = [
-        [px, PAD_TOP_Y + 0.002, 0],
-        [px * 0.6 + dx * 0.4, PAD_TOP_Y - 0.004, dz * 0.4],
-        [dx, PAD_TOP_Y - 0.01, dz],
-        [dx, floor + 0.004, dz],
-      ];
-      const { inst, side } = sampleTargets[i];
-      return { points: routeUnder(top, inst, side), color: colors[i], radius: 0.0014 };
-    });
+    const component = specs.map((s) => ({
+      points: routeUnder(dropLead(s.from, s.a, s.r, s.sag ?? 0.008), s.inst, s.side),
+      color: s.color,
+      radius: 0.0013,
+    }));
 
     const coilTop = [
       [SOLENOID_RADIUS, yTop - 0.0025, 0],
@@ -922,7 +947,7 @@ function useLeads() {
       { points: routeUnder(coilTop, INSTR.psu, 1), color: LEAD_COLORS.coilTop, radius: 0.0016 },
       { points: routeUnder(coilBottom, INSTR.psu, -1), color: LEAD_COLORS.coilBottom, radius: 0.0016 },
     ];
-    return [...sample, ...coil];
+    return [...component, ...coil];
   }, []);
 }
 
@@ -944,21 +969,20 @@ export function CryostatApparatus({ solenoidCurrentA = 0 }) {
   return (
     <group>
       <Table />
-      <Napkin />
-      <HoistRig />
 
       <Dewar />
       <Solenoid currentA={solenoidCurrentA} />
-      <SampleStage />
+      <RodAssembly />
       <CoilBushings />
-      <SampleCarrier />
 
       {leads.map((l, i) => (
         <RoutedWire key={i} points={l.points} color={l.color} radius={l.radius} />
       ))}
 
-      <Instrument cfg={INSTR.source} labelKey="instSource" color="#f87171" readout={READOUT.source} />
-      <Instrument cfg={INSTR.nano} labelKey="instNano" color="#48d68a" readout={READOUT.nano} />
+      <Instrument cfg={INSTR.gradient} labelKey="instGradient" color="#f87171" readout={READOUT.gradient} />
+      <Instrument cfg={INSTR.breakaway} labelKey="instBreakaway" color="#fb923c" readout={READOUT.breakaway} />
+      <Instrument cfg={INSTR.thermo} labelKey="instThermo" color="#48d68a" readout={READOUT.thermo} />
+      <Instrument cfg={INSTR.thermometer} labelKey="instThermometer" color="#fbbf24" readout={READOUT.thermometer} />
       <Instrument cfg={INSTR.psu} labelKey="instPsu" color="#38bdf8" readout={READOUT.psu} />
 
       <Laptop3D />
