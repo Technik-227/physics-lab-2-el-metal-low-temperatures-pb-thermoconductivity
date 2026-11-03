@@ -870,15 +870,11 @@ function RodAssembly() {
 
       {/* suspension tube through the neck */}
       <mesh position={[0, ROD_TOP_Y + tubeLen / 2, 0]} castShadow>
-        <cylinderGeometry args={[SUPPORT_TUBE_RADIUS, SUPPORT_TUBE_RADIUS, tubeLen, 20]} />
+        <cylinderGeometry args={[SUPPORT_TUBE_RADIUS, SUPPORT_TUBE_RADIUS, tubeLen,20]} />
         <meshStandardMaterial {...MAT_FRAME_METAL} />
       </mesh>
       <mesh position={[0, ROD_TOP_Y + 0.004, 0]} castShadow>
         <cylinderGeometry args={[0.011, 0.011, 0.008, 24]} />
-        <meshStandardMaterial {...MAT_BRASS_FITTING} />
-      </mesh>
-      <mesh position={[0, NECK_TOP_Y + 0.016, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[NECK_RADIUS + 0.014, NECK_RADIUS + 0.014, 0.012, 40]} />
         <meshStandardMaterial {...MAT_BRASS_FITTING} />
       </mesh>
     </group>

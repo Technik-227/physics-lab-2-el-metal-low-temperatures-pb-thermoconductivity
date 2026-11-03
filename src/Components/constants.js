@@ -62,8 +62,21 @@ export const SOLENOID_OE_PER_AMP = 650;
 export const HELIUM_TEMPERATURE_K = 4.2;
 export const BATH_TEMPERATURE_K = HELIUM_TEMPERATURE_K;
 
+// --- Measurement conditions ----------------------------------------------------
+// The user-facing choice is a *condition*, not a raw field strength. Each condition
+// is bound to one solenoid field (the value still sent to the server) and therefore
+// to one curve. The order of CONDITION_ORDER defines the curve numbers:
+//   Curve 1 = Normal (blue), Curve 2 = Superconducting (pink).
+// To swap which field belongs to which condition, edit CONDITION_FIELD_H only.
+export const CONDITION = Object.freeze({ NORMAL: "normal", SUPERCONDUCTING: "superconducting" });
+export const CONDITION_ORDER = Object.freeze([CONDITION.NORMAL, CONDITION.SUPERCONDUCTING]);
+export const CONDITION_FIELD_H = Object.freeze({
+  [CONDITION.NORMAL]: 0,
+  [CONDITION.SUPERCONDUCTING]: 300,
+});
+
 // --- Field settings: each field value is one measurement curve ---------------
-export const FIELD_H_OPTIONS = Object.freeze([0, 300]);
+export const FIELD_H_OPTIONS = Object.freeze(CONDITION_ORDER.map((c) => CONDITION_FIELD_H[c]));
 export const FIELD_H_MIN_OE = FIELD_H_OPTIONS[0];
 export const FIELD_H_MAX_OE = FIELD_H_OPTIONS[FIELD_H_OPTIONS.length - 1];
 export const DEFAULT_FIELD_H = FIELD_H_MIN_OE;
@@ -84,6 +97,16 @@ export const FIELD_TO_CURVE = Object.freeze(Object.fromEntries(FIELD_H_OPTIONS.m
 export const CURVE_TO_FIELD = Object.freeze(Object.fromEntries(FIELD_H_OPTIONS.map((h, i) => [i + 1, h])));
 export const curveForField = (fieldH) => FIELD_TO_CURVE[fieldH] ?? DEFAULT_CURVE;
 export const fieldForCurve = (curve) => CURVE_TO_FIELD[curve] ?? DEFAULT_FIELD_H;
+
+// condition <-> field <-> curve
+export const fieldForCondition = (condition) => CONDITION_FIELD_H[condition] ?? DEFAULT_FIELD_H;
+export const curveForCondition = (condition) => curveForField(fieldForCondition(condition));
+export const conditionForCurve = (curve) => CONDITION_ORDER[CURVE_IDS.indexOf(curve)] ?? CONDITION_ORDER[0];
+export const conditionForField = (fieldH) => conditionForCurve(curveForField(fieldH));
+
+// First sweep point (T = SWEEP_START_K) of the superconducting curve is pinned to λ = 0.
+export const ZERO_START_CONDITION = CONDITION.SUPERCONDUCTING;
+export const ZERO_START_EPS_K = 1e-3;
 
 export const CURVE_COLORS = {
   1: "#22d3ee",

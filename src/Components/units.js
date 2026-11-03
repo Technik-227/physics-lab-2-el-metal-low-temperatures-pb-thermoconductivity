@@ -1,4 +1,4 @@
-import { CURVE_COLORS, CURVE_IDS, fieldForCurve, FIELD_H_MAX_OE } from "./constants";
+import { CURVE_COLORS, CURVE_IDS, CONDITION, conditionForCurve, fieldForCurve } from "./constants";
 import { t as translate } from "./translations";
 
 // Thermal conductivity is plotted / tabulated in W/(m·K).
@@ -10,13 +10,16 @@ export const CURVE_INFO = Object.freeze(
 
 export const curveLabel = (L, id) => translate(L, "curveLabel", { n: id });
 
-// Title keys: zero field = pure superconducting run, H above the critical field of the
-// whole sample = pure normal state, in between = the SC branch ends at T*(H).
+// Condition labels shown instead of raw field strengths.
+export const conditionLabel = (L, condition) =>
+  translate(L, condition === CONDITION.SUPERCONDUCTING ? "conditionSuperconducting" : "conditionNormal");
+
+// "Normal (Blue)" / "Superconducting (Pink)"
+export const conditionLabelColored = (L, condition) =>
+  translate(L, condition === CONDITION.SUPERCONDUCTING ? "conditionSuperconductingColored" : "conditionNormalColored");
+
 export function curveTitle(L, id) {
-  const h = fieldForCurve(id);
-  if (h <= 0) return translate(L, "curveTitleSC");
-  if (h >= FIELD_H_MAX_OE) return translate(L, "curveTitleNormal");
-  return translate(L, "curveTitleMixed", { h });
+  return translate(L, conditionForCurve(id) === CONDITION.SUPERCONDUCTING ? "curveTitleSC" : "curveTitleNormal");
 }
 
 export const lambdaSourceNote = (L) => translate(L, "sourceNoteServer");

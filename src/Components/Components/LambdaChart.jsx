@@ -1,6 +1,6 @@
 import React, { useCallback, useId, useMemo, useRef, useState } from "react";
 import { T, S } from "../styles";
-import { CURVE_IDS, PHASE, fieldForCurve, SWEEP_POINTS } from "../constants";
+import { CURVE_IDS, PHASE, SWEEP_POINTS } from "../constants";
 import { CURVE_INFO, LAMBDA_UNIT, curveLabel, curveTitle, lambdaSourceNote, formatLambda, formatPowerMW, formatMicroVolt, formatDeltaT, formatFieldOe } from "../units";
 import { t as translate, unitLabel } from "../translations";
 import {
@@ -88,7 +88,7 @@ export function CurveSelector({ curve, onChange, disabled, counts = {}, visible 
               aria-pressed={active}
               disabled={locked}
               onClick={() => onChange(id)}
-              title={`${name} · H = ${fieldForCurve(id)} ${unitLabel(L, "Oe")} · ${curveTitle(L, id)}`}
+              title={`${name} · ${curveTitle(L, id)}`}
               style={{
                 background: "transparent",
                 border: "none",

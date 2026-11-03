@@ -5,14 +5,19 @@ import {
   PHASE,
   SWEEP_MODE,
   GRID_STEP_K,
-  FIELD_H_OPTIONS,
+  CONDITION_ORDER,
+  conditionForField,
+  fieldForCondition,
+  curveForCondition,
   SOLENOID_OE_PER_AMP,
   ROD_DIAMETER_MM,
   TAP_GAP_MM,
   HELIUM_TEMPERATURE_K,
-  curveForField,
+  SWEEP_START_K,
+  SWEEP_END_K,
+  SWEEP_POINTS,
 } from "../constants";
-import { CURVE_INFO, curveLabel, formatFieldOe, curveTitle } from "../units";
+import { CURVE_INFO, curveLabel, conditionLabelColored, curveTitle } from "../units";
 import { t as translate, unitLabel } from "../translations";
 
 const card = { background: T.card, borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 10 };
@@ -88,6 +93,7 @@ export function Sidebar({ L, onStartSweep, onRunStep, onReset, onFieldChange }) 
   const sweepMode = useSimStore((s) => s.sweepMode);
   const fieldH = useSimStore((s) => s.fieldH);
   const setFieldH = useSimStore((s) => s.setFieldH);
+  const setSweepMode = useSimStore((s) => s.setSweepMode);
   const selectField = onFieldChange || setFieldH;
   const connected = useSimStore((s) => s.connectionStatus === "open");
 
@@ -101,6 +107,7 @@ export function Sidebar({ L, onStartSweep, onRunStep, onReset, onFieldChange }) 
   const isDone = phase === PHASE.COMPLETED;
   const discrete = sweepMode === SWEEP_MODE.DISCRETE;
   const canChangeField = connected && (isIdle || isDone);
+  const condition = conditionForField(fieldH);
 
   const constantRows = [
     { label: t("constSolenoid"), value: String(SOLENOID_OE_PER_AMP), unit: t("unitOePerA") },
@@ -127,15 +134,15 @@ export function Sidebar({ L, onStartSweep, onRunStep, onReset, onFieldChange }) 
 
         <ConstantsBox title={t("labelConstants")} rows={constantRows} />
 
-        <ParamRow label={`${t("labelFieldH")} — ${formatFieldOe(fieldH)} ${unit("Oe")}`}>
+        <ParamRow label={t("labelCondition")}>
           <ChipGroup
-            options={FIELD_H_OPTIONS}
-            activeKey={fieldH}
-            onSelect={selectField}
+            options={CONDITION_ORDER}
+            activeKey={condition}
+            onSelect={(c) => selectField(fieldForCondition(c))}
             disabled={!canChangeField}
-            formatLabel={(h) => String(h)}
-            dotColor={(h) => CURVE_INFO[curveForField(h)].color}
-            getTitle={(h) => `${h} ${unit("Oe")} → ${curveLabel(L, curveForField(h))}`}
+            formatLabel={(c) => conditionLabelColored(L, c)}
+            dotColor={(c) => CURVE_INFO[curveForCondition(c)].color}
+            getTitle={(c) => `${conditionLabelColored(L, c)} → ${curveLabel(L, curveForCondition(c))}`}
           />
           <span style={{ fontSize: 11, color: T.textMut }}>
             {t("hintFieldCurve")}: <span style={{ color: info.color, fontFamily: T.mono, fontWeight: 700 }}>{curveName}</span>
