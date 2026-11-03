@@ -63,7 +63,7 @@ export const HELIUM_TEMPERATURE_K = 4.2;
 export const BATH_TEMPERATURE_K = HELIUM_TEMPERATURE_K;
 
 // --- Field settings: each field value is one measurement curve ---------------
-export const FIELD_H_OPTIONS = Object.freeze([0, 200, 240, 270, 300, 350]);
+export const FIELD_H_OPTIONS = Object.freeze([0, 300]);
 export const FIELD_H_MIN_OE = FIELD_H_OPTIONS[0];
 export const FIELD_H_MAX_OE = FIELD_H_OPTIONS[FIELD_H_OPTIONS.length - 1];
 export const DEFAULT_FIELD_H = FIELD_H_MIN_OE;
