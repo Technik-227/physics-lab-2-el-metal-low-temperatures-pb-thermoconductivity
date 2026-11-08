@@ -1,14 +1,4 @@
-import {
-  CURVE_IDS,
-  FIELD_H_OPTIONS,
-  DEFAULT_FIELD_H,
-  ROD_AREA_MM2,
-  TAP_GAP_MM,
-  SWEEP_START_K,
-  ZERO_START_CONDITION,
-  ZERO_START_EPS_K,
-  curveForCondition,
-} from "./constants";
+import { CURVE_IDS, FIELD_H_OPTIONS, DEFAULT_FIELD_H, ROD_AREA_MM2, TAP_GAP_MM } from "./constants";
 import { LAMBDA_UNIT } from "./units";
 
 // Snap any field value to the nearest discrete solenoid setting (Oe).
@@ -40,28 +30,6 @@ export function makeRecordedPoint({
   sweepIndex = null,
 }) {
   return { id, curve, T, sc: Boolean(sc), fieldH, powerMW, voltageV, currentMA, deltaTK, thermocoupleUV, lambdaWmK, sweepIndex };
-}
-
-// Boundary condition of the superconducting curve: at the start of the sweep
-// (T = SWEEP_START_K) the thermal conductivity is 0 W/(m·K). A start-up transient in the
-// streamed first sample (heater power still settling) must never show up as λ ≈ 60.
-// Heater power, ΔT and thermocouple voltage are zeroed with it so the row stays
-// self-consistent with λ = P·l / (ΔT·S).
-export function enforceStartBoundary(point) {
-  if (!point || point.curve !== curveForCondition(ZERO_START_CONDITION)) return point;
-  const atStart =
-    point.sweepIndex === 0 || (point.sweepIndex === null && Math.abs(point.T - SWEEP_START_K) <= ZERO_START_EPS_K);
-  if (!atStart) return point;
-  return {
-    ...point,
-    T: SWEEP_START_K,
-    powerMW: 0,
-    voltageV: 0,
-    currentMA: 0,
-    deltaTK: 0,
-    thermocoupleUV: 0,
-    lambdaWmK: 0,
-  };
 }
 
 const CSV_HEAD = ["id", "T_K", "H_Oe", "P_mW", "U_V", "I_mA", "dT_K", "Utc_uV", LAMBDA_UNIT.csvColumn, "state"];

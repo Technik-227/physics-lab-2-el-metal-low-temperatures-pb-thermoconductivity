@@ -7,7 +7,7 @@ export const LT_X_MAX_K = T_MAX_K;
 export const LT_X_STEP_K = 1;
 export const LT_X_TICKS = Object.freeze(Array.from({ length: (LT_X_MAX_K - LT_X_MIN_K) / LT_X_STEP_K + 1 }, (_, i) => LT_X_MIN_K + i * LT_X_STEP_K));
 
-// y axis: thermal conductivity, 0 … 140 W/(m·K) (benchmark maximum ≈ 120.3)
+// y axis: thermal conductivity, 0 … 140 W/(m·K) (benchmark maximum Kn = 126.04 at 2.222 K)
 export const LAMBDA_Y_MIN = 0;
 export const LAMBDA_Y_MAX = 140;
 export const LAMBDA_Y_STEP = 20;

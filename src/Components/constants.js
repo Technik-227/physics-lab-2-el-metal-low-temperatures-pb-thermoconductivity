@@ -67,28 +67,33 @@ export const BATH_TEMPERATURE_K = HELIUM_TEMPERATURE_K;
 // is bound to one solenoid field (the value still sent to the server) and therefore
 // to one curve. The order of CONDITION_ORDER defines the curve numbers:
 //   Curve 1 = Normal (blue), Curve 2 = Superconducting (pink).
-// To swap which field belongs to which condition, edit CONDITION_FIELD_H only.
+// Physics: with the solenoid off (H = 0) the lead rod is superconducting below the
+// transition (Ks column of the dataset); the 300 Oe field suppresses
+// superconductivity over the whole 0 ... 10 K range (Kn column).
+// MUST match pbFieldOptions in thermal.go (index + 1 = curve id).
 export const CONDITION = Object.freeze({ NORMAL: "normal", SUPERCONDUCTING: "superconducting" });
 export const CONDITION_ORDER = Object.freeze([CONDITION.NORMAL, CONDITION.SUPERCONDUCTING]);
 export const CONDITION_FIELD_H = Object.freeze({
-  [CONDITION.NORMAL]: 0,
-  [CONDITION.SUPERCONDUCTING]: 300,
+  [CONDITION.NORMAL]: 300,
+  [CONDITION.SUPERCONDUCTING]: 0,
 });
 
 // --- Field settings: each field value is one measurement curve ---------------
 export const FIELD_H_OPTIONS = Object.freeze(CONDITION_ORDER.map((c) => CONDITION_FIELD_H[c]));
-export const FIELD_H_MIN_OE = FIELD_H_OPTIONS[0];
-export const FIELD_H_MAX_OE = FIELD_H_OPTIONS[FIELD_H_OPTIONS.length - 1];
-export const DEFAULT_FIELD_H = FIELD_H_MIN_OE;
+export const FIELD_H_MIN_OE = Math.min(...FIELD_H_OPTIONS);
+export const FIELD_H_MAX_OE = Math.max(...FIELD_H_OPTIONS);
+export const DEFAULT_FIELD_H = FIELD_H_OPTIONS[0]; // field of the default curve (1 = normal state)
 export const MAX_SOLENOID_CURRENT_A = FIELD_H_MAX_OE / SOLENOID_OE_PER_AMP;
 
-// --- Temperature sweep: 1.0 … 9.9 K in 0.1 K steps = 90 points ---------------
+// --- Temperature sweep: the 100 knots of teploprovodnost_svintsa_K_T.csv ------
+// T = 0.0 … 10.0 K, spacing 10/99 K ≈ 0.101 K. MUST match pbSweepPoints /
+// pbSweepStartK / pbSweepEndK in thermal.go.
 export const T_MIN_K = 0;
 export const T_MAX_K = 10;
-export const SWEEP_START_K = 1.0;
-export const SWEEP_END_K = 9.9;
-export const GRID_STEP_K = 0.1;
-export const SWEEP_POINTS = Math.round((SWEEP_END_K - SWEEP_START_K) / GRID_STEP_K) + 1;
+export const SWEEP_START_K = 0;
+export const SWEEP_END_K = 10;
+export const SWEEP_POINTS = 100;
+export const GRID_STEP_K = (SWEEP_END_K - SWEEP_START_K) / (SWEEP_POINTS - 1);
 
 export const CURVE_IDS = Object.freeze(FIELD_H_OPTIONS.map((_, i) => i + 1));
 export const DEFAULT_CURVE = 1;
@@ -103,10 +108,6 @@ export const fieldForCondition = (condition) => CONDITION_FIELD_H[condition] ?? 
 export const curveForCondition = (condition) => curveForField(fieldForCondition(condition));
 export const conditionForCurve = (curve) => CONDITION_ORDER[CURVE_IDS.indexOf(curve)] ?? CONDITION_ORDER[0];
 export const conditionForField = (fieldH) => conditionForCurve(curveForField(fieldH));
-
-// First sweep point (T = SWEEP_START_K) of the superconducting curve is pinned to λ = 0.
-export const ZERO_START_CONDITION = CONDITION.SUPERCONDUCTING;
-export const ZERO_START_EPS_K = 1e-3;
 
 export const CURVE_COLORS = {
   1: "#22d3ee",

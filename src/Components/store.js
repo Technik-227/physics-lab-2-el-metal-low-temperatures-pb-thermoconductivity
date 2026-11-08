@@ -11,7 +11,7 @@ import {
   curveForField,
   fieldForCondition,
 } from "./constants";
-import { makeRecordedPoint, normalizeFieldH, enforceStartBoundary } from "./physicsEngine";
+import { makeRecordedPoint, normalizeFieldH } from "./physicsEngine";
 
 let transportSend = null;
 export const setTransport = (fn) => {
@@ -64,7 +64,8 @@ export function mergeSweepPoints(recorded, points, fallbackCurve) {
     const sweepIndex = Number.isInteger(raw.index) ? raw.index : null;
     const rows = next[curve] || [];
     const at = sweepIndex === null ? -1 : rows.findIndex((r) => r.sweepIndex === sweepIndex);
-    const point = enforceStartBoundary(makeRecordedPoint({
+    // Server values are stored verbatim (no client-side clamping of the dataset).
+    const point = makeRecordedPoint({
       id: at >= 0 ? rows[at].id : (rows.length ? rows[rows.length - 1].id : 0) + 1,
       curve,
       T: raw.temperatureK,
@@ -77,7 +78,7 @@ export function mergeSweepPoints(recorded, points, fallbackCurve) {
       thermocoupleUV: num(raw.thermocoupleUV, 0),
       lambdaWmK: raw.lambdaWmK,
       sweepIndex,
-    }));
+    });
 
     const updated = rows.slice();
     if (at >= 0) updated[at] = point;
