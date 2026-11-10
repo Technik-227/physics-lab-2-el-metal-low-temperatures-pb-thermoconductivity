@@ -1,8 +1,3 @@
-// ---------------------------------------------------------------------------
-//  Lab 2 — Thermal conductivity of lead (Pb) in the normal and superconducting
-//  states.  Geometry (metres, scene units) + experiment constants + protocol.
-// ---------------------------------------------------------------------------
-
 export const TABLE_TOP_Y = 0.72;
 export const BENCH_TOP_Y = TABLE_TOP_Y;
 export const TABLE_WIDTH = 1.8;
@@ -27,7 +22,6 @@ export const NECK_HEIGHT = SHOULDER_HEIGHT + NECK_STRAIGHT_HEIGHT;
 export const NECK_BASE_Y = DEWAR_TOP_Y + SHOULDER_HEIGHT;
 export const NECK_TOP_Y = NECK_BASE_Y + NECK_STRAIGHT_HEIGHT;
 
-// --- Sample: Pb rod on a copper block --------------------------------------
 export const ROD_DIAMETER_MM = 4.35;
 export const TAP_GAP_MM = 50;
 export const ROD_AREA_MM2 = (Math.PI * ROD_DIAMETER_MM ** 2) / 4;
@@ -50,7 +44,6 @@ export const BREAKAWAY_HEATER_Y = BLOCK_BASE_Y + BLOCK_HEIGHT / 2;
 export const BREAKAWAY_HEATER_HEIGHT = 0.026;
 export const SUPPORT_TUBE_RADIUS = 0.006;
 
-// --- Solenoid (coaxial with the rod, centred between the thermocouple taps) --
 export const SOLENOID_RADIUS = 0.04;
 export const SOLENOID_HEIGHT = 0.085;
 export const SOLENOID_WIRE_RADIUS = 0.001;
@@ -62,17 +55,22 @@ export const SOLENOID_OE_PER_AMP = 650;
 export const HELIUM_TEMPERATURE_K = 4.2;
 export const BATH_TEMPERATURE_K = HELIUM_TEMPERATURE_K;
 
-// --- Field settings: each field value is one measurement curve ---------------
-export const FIELD_H_OPTIONS = Object.freeze([0, 200, 240, 270, 300, 350]);
-export const FIELD_H_MIN_OE = FIELD_H_OPTIONS[0];
-export const FIELD_H_MAX_OE = FIELD_H_OPTIONS[FIELD_H_OPTIONS.length - 1];
-export const DEFAULT_FIELD_H = FIELD_H_MIN_OE;
+export const CONDITION = Object.freeze({ NORMAL: "normal", SUPERCONDUCTING: "superconducting" });
+export const CONDITION_ORDER = Object.freeze([CONDITION.NORMAL, CONDITION.SUPERCONDUCTING]);
+export const CONDITION_FIELD_H = Object.freeze({
+  [CONDITION.NORMAL]: 350,
+  [CONDITION.SUPERCONDUCTING]: 0,
+});
+
+export const FIELD_H_OPTIONS = Object.freeze(CONDITION_ORDER.map((c) => CONDITION_FIELD_H[c]));
+export const FIELD_H_MIN_OE = Math.min(...FIELD_H_OPTIONS);
+export const FIELD_H_MAX_OE = Math.max(...FIELD_H_OPTIONS);
+export const DEFAULT_FIELD_H = CONDITION_FIELD_H[CONDITION_ORDER[0]]; // Curve 1 (normal)
 export const MAX_SOLENOID_CURRENT_A = FIELD_H_MAX_OE / SOLENOID_OE_PER_AMP;
 
-// --- Temperature sweep: 1.0 … 9.9 K in 0.1 K steps = 90 points ---------------
 export const T_MIN_K = 0;
 export const T_MAX_K = 10;
-export const SWEEP_START_K = 1.0;
+export const SWEEP_START_K = 0.0;
 export const SWEEP_END_K = 9.9;
 export const GRID_STEP_K = 0.1;
 export const SWEEP_POINTS = Math.round((SWEEP_END_K - SWEEP_START_K) / GRID_STEP_K) + 1;
@@ -85,13 +83,16 @@ export const CURVE_TO_FIELD = Object.freeze(Object.fromEntries(FIELD_H_OPTIONS.m
 export const curveForField = (fieldH) => FIELD_TO_CURVE[fieldH] ?? DEFAULT_CURVE;
 export const fieldForCurve = (curve) => CURVE_TO_FIELD[curve] ?? DEFAULT_FIELD_H;
 
+export const fieldForCondition = (condition) => CONDITION_FIELD_H[condition] ?? DEFAULT_FIELD_H;
+export const curveForCondition = (condition) => curveForField(fieldForCondition(condition));
+export const conditionForCurve = (curve) => CONDITION_ORDER[CURVE_IDS.indexOf(curve)] ?? CONDITION_ORDER[0];
+export const conditionForField = (fieldH) => conditionForCurve(curveForField(fieldH));
+
+export const ORIGIN_EPS_K = 1e-3;
+
 export const CURVE_COLORS = {
   1: "#22d3ee",
   2: "#ec4899",
-  3: "#22c55e",
-  4: "#f59e0b",
-  5: "#a855f7",
-  6: "#f1f5f9",
 };
 
 export const PHASE = {
@@ -118,7 +119,6 @@ export const EVT = { STATE: "STATE" };
 
 export const RENDER_ORDER = { SOLENOID_OVERLAY: 1 };
 
-// --- Materials -------------------------------------------------------------
 export const MAT_FROSTED_STEEL = { color: "#c7ced6", metalness: 0.85, roughness: 0.22 };
 export const MAT_BRASS_FITTING = { color: "#b8944a", metalness: 0.8, roughness: 0.32 };
 export const MAT_COPPER = { color: "#b87333", metalness: 0.9, roughness: 0.3 };

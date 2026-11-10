@@ -1,5 +1,5 @@
 import { CURVE_IDS } from "./constants";
-import { CURVE_INFO, curveLabel } from "./units";
+import { CURVE_INFO, curveLegendLabel } from "./units";
 import { getTranslations, t, unitLabel } from "./translations";
 import { LT_X_MIN_K, LT_X_MAX_K, LT_X_TICKS, LAMBDA_Y_MIN, LAMBDA_Y_MAX, CHART_THEME as C, buildChartModel, formatTick, traceSmoothPath, seriesOffsetPx, markerRadius } from "./chartUtils";
 
@@ -87,7 +87,7 @@ export function drawChartScreen(ctx, w, h, state) {
     ctx.textAlign = "left";
     ctx.font = `${active ? "700" : "500"} ${15 * k}px ${FONT}`;
     ctx.fillStyle = active ? "#f8fafc" : shown ? "#cbd5e1" : "#64748b";
-    ctx.fillText(curveLabel(L, id), x + 24 * k, y + pillH / 2 + 1);
+    ctx.fillText(curveLegendLabel(L, id), x + 24 * k, y + pillH / 2 + 1);
     ctx.font = `${12 * k}px ${FONT}`;
     ctx.fillStyle = "#64748b";
     ctx.textAlign = "right";

@@ -1,13 +1,11 @@
 import { PHASE, CURVE_IDS, SWEEP_POINTS, T_MIN_K, T_MAX_K } from "./constants";
 import { CURVE_INFO, LAMBDA_UNIT } from "./units";
 
-// x axis: absolute temperature, 0 … 10 K
 export const LT_X_MIN_K = T_MIN_K;
 export const LT_X_MAX_K = T_MAX_K;
 export const LT_X_STEP_K = 1;
 export const LT_X_TICKS = Object.freeze(Array.from({ length: (LT_X_MAX_K - LT_X_MIN_K) / LT_X_STEP_K + 1 }, (_, i) => LT_X_MIN_K + i * LT_X_STEP_K));
 
-// y axis: thermal conductivity, 0 … 140 W/(m·K) (benchmark maximum ≈ 120.3)
 export const LAMBDA_Y_MIN = 0;
 export const LAMBDA_Y_MAX = 140;
 export const LAMBDA_Y_STEP = 20;
@@ -55,7 +53,6 @@ export function seriesOffsetPx(index, count, stepPx = SERIES_JITTER_PX) {
 const isSweeping = (phase) => phase === PHASE.COOLING || phase === PHASE.MEASURING;
 const isSweepPoint = (p) => Number.isInteger(p.sweepIndex);
 
-// every λ(T) curve has a maximum (phonon peak or the common maximum near 4.5 K)
 export const curveHasPeak = () => true;
 
 export function findPeak(rows) {
@@ -113,7 +110,7 @@ export function buildChartModel(state) {
     progress: { registered: sweeping ? registered : activeSweepCount, total: SWEEP_POINTS, sweeping },
     range: LAMBDA_RANGE,
     live: {
-      active: phase === PHASE.MEASURING && !activeHidden && isNum(state.temperatureK) && isNum(state.lambdaWmK) && state.lambdaWmK > 0,
+      active: phase === PHASE.MEASURING && !activeHidden && isNum(state.temperatureK) && isNum(state.lambdaWmK) && state.lambdaWmK >= 0,
       T: isNum(state.temperatureK) ? state.temperatureK : 0,
       lambda: isNum(state.lambdaWmK) ? state.lambdaWmK : 0,
       fieldH: isNum(state.fieldH) ? state.fieldH : null,

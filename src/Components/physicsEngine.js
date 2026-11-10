@@ -1,7 +1,14 @@
-import { CURVE_IDS, FIELD_H_OPTIONS, DEFAULT_FIELD_H, ROD_AREA_MM2, TAP_GAP_MM } from "./constants";
+import {
+  CURVE_IDS,
+  FIELD_H_OPTIONS,
+  DEFAULT_FIELD_H,
+  ROD_AREA_MM2,
+  TAP_GAP_MM,
+  SWEEP_START_K,
+  ORIGIN_EPS_K,
+} from "./constants";
 import { LAMBDA_UNIT } from "./units";
 
-// Snap any field value to the nearest discrete solenoid setting (Oe).
 export function normalizeFieldH(value, fallback = DEFAULT_FIELD_H) {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   let best = FIELD_H_OPTIONS[0];
@@ -9,8 +16,8 @@ export function normalizeFieldH(value, fallback = DEFAULT_FIELD_H) {
   return best;
 }
 
-// λ = P·l / (ΔT·S)   [W/(m·K)]   with P in mW, ΔT in K, l = 50 mm, S = π d²/4.
 export function lambdaFromMeasurement(powerMW, deltaTK) {
+  if (powerMW === 0 && deltaTK === 0) return 0;
   if (!(powerMW > 0) || !(deltaTK > 0)) return NaN;
   return ((powerMW * 1e-3) * (TAP_GAP_MM * 1e-3)) / (deltaTK * ROD_AREA_MM2 * 1e-6);
 }
@@ -30,6 +37,23 @@ export function makeRecordedPoint({
   sweepIndex = null,
 }) {
   return { id, curve, T, sc: Boolean(sc), fieldH, powerMW, voltageV, currentMA, deltaTK, thermocoupleUV, lambdaWmK, sweepIndex };
+}
+
+export function enforceStartBoundary(point) {
+  if (!point) return point;
+  const atOrigin =
+    point.sweepIndex === 0 || (point.sweepIndex === null && Math.abs(point.T - SWEEP_START_K) <= ORIGIN_EPS_K);
+  if (!atOrigin) return point;
+  return {
+    ...point,
+    T: SWEEP_START_K,
+    powerMW: 0,
+    voltageV: 0,
+    currentMA: 0,
+    deltaTK: 0,
+    thermocoupleUV: 0,
+    lambdaWmK: 0,
+  };
 }
 
 const CSV_HEAD = ["id", "T_K", "H_Oe", "P_mW", "U_V", "I_mA", "dT_K", "Utc_uV", LAMBDA_UNIT.csvColumn, "state"];
