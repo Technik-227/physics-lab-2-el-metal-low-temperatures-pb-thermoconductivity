@@ -9,6 +9,7 @@ import {
   BATH_TEMPERATURE_K,
   SWEEP_POINTS,
   curveForField,
+  fieldForCondition,
 } from "./constants";
 import { makeRecordedPoint, normalizeFieldH } from "./physicsEngine";
 
@@ -63,6 +64,7 @@ export function mergeSweepPoints(recorded, points, fallbackCurve) {
     const sweepIndex = Number.isInteger(raw.index) ? raw.index : null;
     const rows = next[curve] || [];
     const at = sweepIndex === null ? -1 : rows.findIndex((r) => r.sweepIndex === sweepIndex);
+    // Server values are stored verbatim (no client-side clamping of the dataset).
     const point = makeRecordedPoint({
       id: at >= 0 ? rows[at].id : (rows.length ? rows[rows.length - 1].id : 0) + 1,
       curve,
@@ -159,6 +161,10 @@ export const useSimStore = create((set, get) => ({
     if (fieldH === s.fieldH || !canReconfigure(s.phase)) return false;
     return sendRemote(CMD.SET_FIELD, { fieldH });
   },
+
+  // Select a measurement condition ("normal" / "superconducting"); the wire protocol
+  // still carries the numeric field, so this just maps condition -> fieldH.
+  setCondition: (condition) => get().setFieldH(fieldForCondition(condition)),
 
   startSweep: () => {
     const s = get();
