@@ -13,9 +13,6 @@ import {
   ROD_DIAMETER_MM,
   TAP_GAP_MM,
   HELIUM_TEMPERATURE_K,
-  SWEEP_START_K,
-  SWEEP_END_K,
-  SWEEP_POINTS,
 } from "../constants";
 import { CURVE_INFO, curveLabel, conditionLabelColored, curveTitle } from "../units";
 import { t as translate, unitLabel } from "../translations";
@@ -93,7 +90,6 @@ export function Sidebar({ L, onStartSweep, onRunStep, onReset, onFieldChange }) 
   const sweepMode = useSimStore((s) => s.sweepMode);
   const fieldH = useSimStore((s) => s.fieldH);
   const setFieldH = useSimStore((s) => s.setFieldH);
-  const setSweepMode = useSimStore((s) => s.setSweepMode);
   const selectField = onFieldChange || setFieldH;
   const connected = useSimStore((s) => s.connectionStatus === "open");
 
